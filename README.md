@@ -37,6 +37,12 @@ curl -X POST http://localhost:8787/event \
 
 Para ver una demo automática abre `http://localhost:5173/?demo`.
 
+### Batalla de competidores
+
+Abre `http://localhost:5173/?mode=competition` para contar menciones de Messi y CR7. Cada comentario suma un voto por competidor mencionado y cada diez votos cae un cubo 3D. Si un cubo se cae, el marcador no cambia. El primero en llegar a 2000 gana y empieza otra ronda. Configura los nombres, fotos y meta en `.env`.
+
+El modo clásico de regalos y mensajes sigue siendo el predeterminado. Puedes cambiar el inicio con `VITE_APP_MODE` y ajustar la batalla en `.env`; consulta el manual para todos los detalles.
+
 ---
 
 ## Documentación

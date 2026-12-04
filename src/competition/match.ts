@@ -1,0 +1,71 @@
+export type MatchConfig = {
+  names: [string, string];
+  target: number;
+};
+
+export type MatchResult = {
+  matched: [boolean, boolean];
+  scores: [number, number];
+  winner: number | 'tie' | null;
+};
+
+export function portraitCrop(imageWidth: number, imageHeight: number, frameWidth: number, frameHeight: number) {
+  const imageAspect = imageWidth / imageHeight;
+  const frameAspect = frameWidth / frameHeight;
+  const x = Math.min(1, frameAspect / imageAspect) * 0.8;
+  const y = Math.min(1, imageAspect / frameAspect) * 0.8;
+  return { x, y, offsetX: (1 - x) / 2, offsetY: 1 - y };
+}
+
+export function portraitForCompetitor(name: string, configured: string | undefined): string {
+  if (configured?.trim()) return configured.trim();
+  switch (name.trim().toLowerCase()) {
+    case 'messi': return '/assets/images/messi-example.jpg';
+    case 'cr7': return '/assets/images/cr7-example.jpg';
+    default: return '';
+  }
+}
+
+function normalize(value: string): string {
+  return value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+}
+
+export function validateConfig(config: MatchConfig): string | null {
+  const names = config.names.map((name) => normalize(name.trim()));
+  if (names.some((name) => !name || name.length > 40)) return 'Cada competidor debe tener entre 1 y 40 caracteres.';
+  if (names[0] === names[1]) return 'Los competidores deben tener nombres distintos.';
+  if (!Number.isInteger(config.target) || config.target < 1 || config.target > 10000) {
+    return 'La meta debe ser un número entero entre 1 y 10000.';
+  }
+  return null;
+}
+
+function containsName(text: string, name: string): boolean {
+  const escaped = normalize(name.trim()).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(?<![\\p{L}\\p{N}_])${escaped}(?![\\p{L}\\p{N}_])`, 'u').test(normalize(text));
+}
+
+export class Match {
+  private scores: [number, number] = [0, 0];
+  readonly config: MatchConfig;
+
+  constructor(config: MatchConfig) {
+    const error = validateConfig(config);
+    if (error) throw new Error(error);
+    this.config = { names: [config.names[0].trim(), config.names[1].trim()], target: config.target };
+  }
+
+  vote(text: string): MatchResult {
+    const matched: [boolean, boolean] = [
+      containsName(text, this.config.names[0]),
+      containsName(text, this.config.names[1]),
+    ];
+    if (matched[0]) this.scores[0]++;
+    if (matched[1]) this.scores[1]++;
+    const scores: [number, number] = [...this.scores];
+    const reached = scores.map((score) => score >= this.config.target);
+    const winner = reached[0] && reached[1] ? 'tie' : reached[0] ? 0 : reached[1] ? 1 : null;
+    if (winner !== null) this.scores = [0, 0];
+    return { matched, scores, winner };
+  }
+}

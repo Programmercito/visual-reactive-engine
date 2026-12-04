@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@dimforge/rapier3d": "^0.21.0",
+    "@dimforge/rapier3d-compat": "^0.21.0",
     "@types/howler": "^2.2.13",
     "@types/three": "^0.187.0",
     "@types/ws": "^8.18.2",

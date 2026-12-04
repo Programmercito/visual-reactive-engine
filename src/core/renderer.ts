@@ -1,13 +1,12 @@
 import * as THREE from 'three';
 
-export function createRenderer(canvas: HTMLCanvasElement): THREE.WebGLRenderer {
-  // Reduce DPR and disable antialias for low-end / high-res screens.
-  // Re-enable antialias only if you target desktop GPUs and need sharper edges.
+export function createRenderer(canvas: HTMLCanvasElement, antialias = false): THREE.WebGLRenderer {
+  // Limit DPR for high-resolution screens; callers can opt into antialiasing.
   const dpr = Math.min(window.devicePixelRatio, 1.5);
   const renderer = new THREE.WebGLRenderer({
     canvas,
     alpha: true,
-    antialias: false,
+    antialias,
     powerPreference: 'high-performance',
   });
   renderer.setPixelRatio(dpr);

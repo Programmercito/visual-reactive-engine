@@ -9,12 +9,19 @@ import { APISocket } from './api/websocket';
 import { VisualQueue } from './effects/visual-queue';
 import { SpeechQueue } from './effects/speech-queue';
 import { getMode, MODES, type AnimationMode } from './config/modes';
+import { Competition } from './competition/competition';
+import { portraitForCompetitor } from './competition/match';
 
 // ---- Init ----
+const params = new URLSearchParams(window.location.search);
+const appMode = params.get('mode') ?? import.meta.env.VITE_APP_MODE ?? 'classic';
+if (appMode !== 'classic' && appMode !== 'competition') {
+  throw new Error(`Modo de aplicación desconocido: ${appMode}. Usa classic o competition.`);
+}
 const canvas = document.getElementById('webgl') as HTMLCanvasElement;
 const scene = createScene();
 const camera = createCamera(window.innerWidth / window.innerHeight);
-const renderer = createRenderer(canvas);
+const renderer = createRenderer(canvas, appMode === 'competition');
 const engine = new AnimationEngine(scene, camera, renderer);
 const events = new EventManager();
 const socket = new APISocket(events);
@@ -31,8 +38,19 @@ const visualQueue = new VisualQueue(scene, engine, (action) => {
   speechQueue.add(spokenText);
 });
 const speechToggle = document.getElementById('speech-toggle') as HTMLButtonElement;
+const competitors: [string, string] = [import.meta.env.VITE_COMPETITOR_1 ?? 'Messi', import.meta.env.VITE_COMPETITOR_2 ?? 'CR7'];
+const competition = appMode === 'competition' ? new Competition({
+  names: competitors,
+  target: Number(import.meta.env.VITE_COMPETITION_TARGET ?? 2000),
+}, scene, engine, [
+  portraitForCompetitor(competitors[0], import.meta.env.VITE_COMPETITOR_1_IMAGE),
+  portraitForCompetitor(competitors[1], import.meta.env.VITE_COMPETITOR_2_IMAGE),
+]) : null;
 
-if (!speechQueue.supported) {
+if (competition) {
+  speechToggle.hidden = true;
+  document.getElementById('app')!.classList.add('competition-mode');
+} else if (!speechQueue.supported) {
   speechToggle.disabled = true;
   speechToggle.textContent = 'Voz no disponible';
 } else {
@@ -56,12 +74,18 @@ function onResize() {
   const h = window.innerHeight;
   renderer.setSize(w, h);
   updateCameraOnResize(camera, w / h);
+  competition?.resize(camera);
 }
 window.addEventListener('resize', onResize);
 onResize();
 
 // ---- Handle actions ----
 events.onAction((action: VisualAction) => {
+  if (competition && action.type === 'text') {
+    competition.vote(action.text);
+    return;
+  }
+  if (competition && action.type !== 'set-mode' && action.type !== 'clear') return;
   switch (action.type) {
     case 'text':
     case 'gift':
@@ -96,7 +120,7 @@ events.onAction((action: VisualAction) => {
 socket.connect();
 
 // ---- Demo mode: auto-play sample events if ?demo is present ----
-if (window.location.search.includes('demo')) {
+if (params.has('demo')) {
   const demos: VisualAction[] = [
     { type: 'text', text: '¡Hola TikTok!', duration: 5 },
     { type: 'gift', sender: '@ana', gift: 'Rosa', count: 334, duration: 5 },
@@ -106,8 +130,13 @@ if (window.location.search.includes('demo')) {
   ];
   let i = 0;
   const run = () => {
-    events.emit(demos[i]);
-    i = (i + 1) % demos.length;
+    if (competition) {
+      events.emit({ type: 'text', text: `¡Vamos ${competition.name(i)}!`, duration: 5 });
+      i = (i + 1) % 2;
+    } else {
+      events.emit(demos[i]);
+      i = (i + 1) % demos.length;
+    }
     setTimeout(run, 3500);
   };
   setTimeout(run, 1000);
