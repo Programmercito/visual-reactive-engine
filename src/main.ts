@@ -96,7 +96,7 @@ onResize();
 // ---- Handle actions ----
 events.onAction((action: VisualAction) => {
   if (competition && action.type === 'text') {
-    competition.vote(action.text);
+    competition.vote(action.text, action.repetitions);
     return;
   }
   if (competition && action.type === 'gift') {

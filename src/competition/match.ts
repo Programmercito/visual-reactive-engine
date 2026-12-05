@@ -63,12 +63,13 @@ export class Match {
     this.config = { names: [config.names[0].trim(), config.names[1].trim()], target: config.target };
   }
 
-  vote(text: string): MatchResult {
+  vote(text: string, count = 1): MatchResult {
     const matched: [boolean, boolean] = [
       containsName(text, this.config.names[0]),
       containsName(text, this.config.names[1]),
     ];
-    return this.addVotes(matched, 1);
+    const untilWinner = Math.min(...matched.map((hit, index) => (hit ? this.config.target - this.scores[index] : Infinity)));
+    return this.addVotes(matched, Math.min(count, untilWinner));
   }
 
   voteGift(count: number): MatchResult {

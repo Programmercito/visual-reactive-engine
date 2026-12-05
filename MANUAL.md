@@ -62,7 +62,7 @@ Cada voto produce un sonido breve; además, cada cubo produce otro sonido al cho
 
 Para comprobar la transparencia, coloca la fuente de navegador encima de otra fuente en OBS: un navegador o una escena vacía pueden mostrar negro o blanco detrás de las zonas transparentes.
 
-Cada evento `text` recibido suma como máximo un voto por cada nombre completo mencionado, sin distinguir mayúsculas ni tildes; si aparecen ambos, ambos reciben un voto. No cuentan fragmentos de otras palabras. Los regalos suman votos a **ambos** competidores: se usa `diamonds` si se proporciona y, si no, `count`. Gana quien alcanza la meta individual, no la suma de ambos; si ambos llegan a la vez, se anuncia un empate. No se aceptan votos mientras terminan los cubos ni durante el anuncio. Cada navegador mantiene su propio marcador mientras está conectado.
+Cada evento `text` recibido suma como máximo un voto por cada nombre completo mencionado, sin distinguir mayúsculas ni tildes; si aparecen ambos, ambos reciben un voto. No cuentan fragmentos de otras palabras. Con `repetitions` (entero positivo, por defecto `1`) un mismo mensaje suma ese número de votos a cada nombre mencionado; los votos se liberan en tandas a ritmo legible, como los regalos, y nunca pasan la meta del competidor. Los regalos suman votos a **ambos** competidores: se usa `diamonds` si se proporciona y, si no, `count`. Gana quien alcanza la meta individual, no la suma de ambos; si ambos llegan a la vez, se anuncia un empate. No se aceptan votos mientras terminan los cubos ni durante el anuncio. Cada navegador mantiene su propio marcador mientras está conectado.
 
 ```json
 { "action": "text", "sender": "@ana", "text": "¡Vamos Messi!" }
@@ -140,7 +140,7 @@ curl.exe -X POST http://localhost:8787/event `
 
 | Acción | Campos | Descripción |
 |--------|--------|-------------|
-| `text` | `text`, `sender`, `mode`, `duration` | Muestra el nombre del remitente, seguido de `:`, pequeño sobre el texto principal |
+| `text` | `text`, `sender`, `mode`, `repetitions`, `duration` | Muestra el nombre del remitente, seguido de `:`, pequeño sobre el texto principal; en competencia, `repetitions` suma votos
 | `gift` | `gift`, `sender`, `count`, `diamonds`, `duration` | Animación de regalo o votos en competencia |
 | `show-image` | `image`, `x`, `y`, `scale`, `duration` | Imagen flotante PNG/WebP |
 | `particles` | `preset`, `x`, `y`, `duration` | Sistema de partículas |

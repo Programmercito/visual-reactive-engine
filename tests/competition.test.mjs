@@ -105,6 +105,53 @@ test('la cola procesa regalos y mensajes en orden sin perder votos', async () =>
   }
 });
 
+test('normaliza las repeticiones y nunca suma más allá de la meta', () => {
+  const events = new EventManager();
+  const received = [];
+  events.onAction((action) => received.push(action));
+  events.process({ action: 'text', text: 'Messi', repetitions: 25 });
+  events.process({ action: 'text', text: 'Messi' });
+  events.process({ action: 'text', text: 'Messi', repetitions: 0 });
+  assert.deepEqual(received.map((action) => action.repetitions), [25, 1, 1]);
+
+  const match = new Match({ names: ['Messi', 'CR7'], target: 10 });
+  assert.deepEqual(match.vote('Messi CR7', 4).scores, [4, 4]);
+  assert.deepEqual(match.vote('Messi', 100), { matched: [true, false], scores: [10, 4], winner: 0 });
+});
+
+test('un mensaje con repeticiones se libera igual que esos mismos mensajes enviados uno a uno', async () => {
+  const server = await createServer({ configFile: false, server: { middlewareMode: true }, appType: 'custom' });
+  try {
+    const { Competition } = await server.ssrLoadModule('/src/competition/competition.ts');
+    const run = (send) => {
+      const frames = [];
+      const competition = Object.assign(Object.create(Competition.prototype), {
+        match: new Match({ names: ['Messi', 'CR7'], target: 1000 }),
+        queue: [],
+        frozen: false,
+        tally: { current: () => [0, 0] },
+        visual: {
+          render(_names, current) { frames.push([...current]); },
+          renderWins() {},
+          playVote() {},
+          animateVote() {},
+        },
+      });
+      send(competition);
+      while (competition.queue.length) competition.drain();
+      return frames;
+    };
+    const batched = run((c) => c.vote('Messi', 400));
+    const individual = run((c) => { for (let i = 0; i < 400; i++) c.vote('Messi'); });
+    assert.deepEqual(batched, individual);
+    assert.deepEqual(batched.at(-1), [400, 0]);
+    assert.ok(batched.every((frame, i) => i === 0 || frame[0] - batched[i - 1][0] <= 10));
+  } finally {
+    await server.close();
+  }
+});
+
+
 test('guarda las victorias del día por competidor y las reinicia al cambiar de día', () => {
   const values = new Map();
   const storage = {

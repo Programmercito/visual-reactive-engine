@@ -5,7 +5,7 @@ import { CompetitionScene, loadPortrait } from './competition-scene';
 import { WinTally } from './win-tally';
 
 const TICK_MS = 100;
-type QueuedVote = { type: 'text'; text: string } | { type: 'gift'; remaining: number };
+type QueuedVote = { type: 'text'; text: string; remaining: number } | { type: 'gift'; remaining: number };
 
 export class Competition {
   private match: Match;
@@ -45,9 +45,9 @@ export class Competition {
     return this.match.config.names[index];
   }
 
-  vote(text: string): void {
+  vote(text: string, repetitions = 1): void {
     if (this.frozen) return;
-    this.queue.push({ type: 'text', text });
+    this.queue.push({ type: 'text', text, remaining: repetitions });
   }
 
   voteGift(count: number): void {
@@ -66,25 +66,19 @@ export class Competition {
       return;
     }
     if (!this.queue.length) return;
-    const queued = this.queue.reduce((total, entry) =>
-      Math.min(100, total + (entry.type === 'text' ? 1 : entry.remaining)), 0);
+    const queued = this.queue.reduce((total, entry) => Math.min(100, total + entry.remaining), 0);
     let budget = votesPerTick(queued);
     const matched: [boolean, boolean] = [false, false];
     let result: MatchResult | null = null;
     while (budget > 0 && this.queue.length) {
       const entry = this.queue[0];
-      let step: MatchResult;
-      if (entry.type === 'text') {
-        this.queue.shift();
-        step = this.match.vote(entry.text);
-        budget--;
-      } else {
-        const count = Math.min(entry.remaining, budget);
-        entry.remaining -= count;
-        if (entry.remaining === 0) this.queue.shift();
-        step = this.match.voteGift(count);
-        budget -= count;
-      }
+      const count = Math.min(entry.remaining, budget);
+      entry.remaining -= count;
+      if (entry.remaining === 0) this.queue.shift();
+      const step = entry.type === 'text'
+        ? this.match.vote(entry.text, count)
+        : this.match.voteGift(count);
+      budget -= count;
       step.matched.forEach((hit, index) => { matched[index] ||= hit; });
       result = step;
       if (step.winner !== null) break;

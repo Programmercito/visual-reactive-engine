@@ -18,6 +18,7 @@ export interface APIEvent {
   sender?: string;
   gift?: string;
   count?: number;
+  repetitions?: number;
   diamonds?: number | null | '';
   mode?: string;
   duration?: number;
@@ -32,11 +33,17 @@ export type VisualAction =
   | { type: 'spawn'; asset: string; animation?: string; duration: number }
   | { type: 'show-image'; image: string; duration: number; x?: number; y?: number; scale?: number }
   | { type: 'particles'; preset: string; x?: number; y?: number; duration: number }
-  | { type: 'text'; text: string; sender?: string; mode?: string; duration: number }
+  | { type: 'text'; text: string; sender?: string; mode?: string; repetitions?: number; duration: number }
   | { type: 'gift'; sender?: string; gift: string; count: number; diamonds?: number; duration: number }
   | { type: 'explosion'; x?: number; y?: number; preset?: string; duration: number }
   | { type: 'set-mode'; mode: AnimationMode }
   | { type: 'clear' };
+
+function normalizeRepetitions(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0
+    ? Math.max(1, Math.min(Number.MAX_SAFE_INTEGER, Math.floor(value)))
+    : 1;
+}
 
 export class EventManager {
   private listeners: ((action: VisualAction) => void)[] = [];
@@ -95,6 +102,7 @@ export class EventManager {
           text: event.text,
           sender: typeof event.sender === 'string' ? event.sender.trim().slice(0, 64) || undefined : undefined,
           mode: event.mode,
+          repetitions: normalizeRepetitions(event.repetitions),
           duration,
         };
 
