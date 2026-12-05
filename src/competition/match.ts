@@ -6,7 +6,7 @@ export type MatchConfig = {
 export type MatchResult = {
   matched: [boolean, boolean];
   scores: [number, number];
-  winner: number | 'tie' | null;
+  winner: 0 | 1 | 'tie' | null;
 };
 
 export function portraitCrop(imageWidth: number, imageHeight: number, frameWidth: number, frameHeight: number) {

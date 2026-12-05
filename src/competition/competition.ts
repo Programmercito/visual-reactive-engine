@@ -2,6 +2,7 @@ import type * as THREE from 'three';
 import type { AnimationEngine } from '../core/animation-engine';
 import { Match, votesPerTick, type MatchConfig, type MatchResult } from './match';
 import { CompetitionScene, loadPortrait } from './competition-scene';
+import { WinTally } from './win-tally';
 
 const TICK_MS = 100;
 type QueuedVote = { type: 'text'; text: string } | { type: 'gift'; remaining: number };
@@ -9,14 +10,23 @@ type QueuedVote = { type: 'text'; text: string } | { type: 'gift'; remaining: nu
 export class Competition {
   private match: Match;
   private visual: CompetitionScene;
+  private tally: WinTally;
   private winnerTimer = 0;
   private frozen = false;
   private queue: QueuedVote[] = [];
 
   constructor(config: MatchConfig, scene: THREE.Scene, engine: AnimationEngine, photoUrls: [string, string]) {
     this.match = new Match(config);
+    let storage: Storage | null = null;
+    try {
+      storage = window.localStorage;
+    } catch (error: unknown) {
+      console.error('No se puede acceder al almacenamiento de victorias:', error);
+    }
+    this.tally = new WinTally(this.match.config.names, storage);
     this.visual = new CompetitionScene(scene, engine, this.match.config.target);
     this.visual.render(this.match.config.names, [0, 0]);
+    this.visual.renderWins(this.tally.current());
     photoUrls.forEach((url, index) => {
       if (!url) return;
       loadPortrait(url).then((texture) => this.visual.setPortrait(index, texture)).catch((error: unknown) => {
@@ -45,6 +55,7 @@ export class Competition {
   }
 
   private drain(): void {
+    this.visual.renderWins(this.tally.current());
     if (!this.queue.length) return;
     const queued = this.queue.reduce((total, entry) =>
       Math.min(100, total + (entry.type === 'text' ? 1 : entry.remaining)), 0);
@@ -84,7 +95,10 @@ export class Competition {
         ? '¡EMPATE! Nueva ronda'
         : `¡${this.match.config.names[result.winner]} GANA!`;
       this.visual.announce(message.toUpperCase());
-      if (result.winner !== 'tie') this.visual.playVictory();
+      if (result.winner !== 'tie') {
+        this.visual.renderWins(this.tally.record(result.winner));
+        this.visual.playVictory();
+      }
       clearTimeout(this.winnerTimer);
       this.winnerTimer = window.setTimeout(() => {
         this.visual.clearAnnouncement();

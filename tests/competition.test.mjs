@@ -7,6 +7,7 @@ import Rapier from '@dimforge/rapier3d-compat';
 import { cubeCountForVotes } from '../src/competition/cube-layout.ts';
 import { CUBE_SIZE, CubePhysics, PILE_DEPTH } from '../src/competition/cube-physics.ts';
 import { CubeSound } from '../src/competition/cube-sound.ts';
+import { WinTally } from '../src/competition/win-tally.ts';
 
 const BOUNDS = { width: 4.5, depth: PILE_DEPTH, top: 8 };
 
@@ -83,12 +84,15 @@ test('la cola procesa regalos y mensajes en orden sin perder votos', async () =>
       match: new Match({ names: ['Messi', 'CR7'], target: 100 }),
       queue: [],
       frozen: false,
+      tally: { current: () => [0, 0] },
       visual: {
         render(_names, current) { scores = current; },
+        renderWins() {},
         playVote() {},
         animateVote() {},
       },
     });
+
     competition.voteGift(0);
     competition.voteGift(20);
     competition.vote('Messi');
@@ -97,6 +101,52 @@ test('la cola procesa regalos y mensajes en orden sin perder votos', async () =>
     while (competition.queue.length) competition.drain();
     assert.deepEqual(scores, [21, 20]);
   } finally {
+    await server.close();
+  }
+});
+
+test('guarda las victorias del día por competidor y las reinicia al cambiar de día', () => {
+  const values = new Map();
+  const storage = {
+    getItem: (key) => values.get(key) ?? null,
+    setItem: (key, value) => values.set(key, value),
+  };
+  let date = new Date(2026, 11, 5, 23, 59);
+  const tally = new WinTally(['Messi', 'CR7'], storage, () => date);
+  assert.deepEqual(tally.current(), [0, 0]);
+  assert.deepEqual(tally.record(0), [1, 0]);
+  assert.deepEqual(tally.record(1), [1, 1]);
+  assert.deepEqual(new WinTally(['Messi', 'CR7'], storage, () => date).current(), [1, 1]);
+  assert.deepEqual(new WinTally(['Otro', 'CR7'], storage, () => date).current(), [0, 0]);
+  date = new Date(2026, 11, 6);
+  assert.deepEqual(tally.current(), [0, 0]);
+  assert.deepEqual(tally.record(1), [0, 1]);
+});
+
+test('suma una victoria al ganador pero no en un empate', async () => {
+  const server = await createServer({ configFile: false, server: { middlewareMode: true }, appType: 'custom' });
+  const originalWindow = globalThis.window;
+  globalThis.window = { setTimeout: () => 1 };
+  try {
+    const { Competition } = await server.ssrLoadModule('/src/competition/competition.ts');
+    const recorded = [];
+    const competition = Object.assign(Object.create(Competition.prototype), {
+      match: new Match({ names: ['Messi', 'CR7'], target: 1 }),
+      queue: [],
+      frozen: false,
+      winnerTimer: 0,
+      tally: { current: () => [0, 0], record: (winner) => { recorded.push(winner); return [1, 0]; } },
+      visual: { render() {}, renderWins() {}, playVote() {}, animateVote() {}, announce() {}, playVictory() {} },
+    });
+    competition.vote('Messi');
+    competition.drain();
+    assert.deepEqual(recorded, [0]);
+    competition.frozen = false;
+    competition.vote('Messi CR7');
+    competition.drain();
+    assert.deepEqual(recorded, [0]);
+  } finally {
+    globalThis.window = originalWindow;
     await server.close();
   }
 });

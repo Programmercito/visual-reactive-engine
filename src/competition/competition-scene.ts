@@ -133,6 +133,7 @@ export async function loadPortrait(source: string): Promise<THREE.Texture> {
 export class CompetitionScene {
   private names: Label[] = [];
   private scores: Label[] = [];
+  private wins: Label[] = [];
   private portraits: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>[] = [];
   private teams: THREE.Group[] = [];
   private stacks: THREE.InstancedMesh[] = [];
@@ -148,7 +149,6 @@ export class CompetitionScene {
   private cubeTransform = new THREE.Object3D();
   private platforms: THREE.Mesh[] = [];
   private rims: THREE.LineSegments[] = [];
-  private sparks: THREE.Mesh[][] = [[], []];
   private banner: Label;
   private bannerGroup = new THREE.Group();
   private celebration: THREE.Mesh[] = [];
@@ -159,7 +159,6 @@ export class CompetitionScene {
   constructor(scene: THREE.Scene, engine: AnimationEngine, target: number) {
     const tileGeometry = new THREE.PlaneGeometry(CUBE_SIZE, CUBE_SIZE);
     const tileTexture = cubeTexture();
-    const sparkGeometry = new THREE.OctahedronGeometry(0.06);
     const photoGeometry = new THREE.PlaneGeometry(1, 1);
 
     for (let side = 0; side < 2; side++) {
@@ -177,10 +176,8 @@ export class CompetitionScene {
       this.scores.push(new Label(team, -6.15, 1.35, 3.5, color));
       const voteLabel = new Label(team, -7.05, 0.24, 2.5);
       voteLabel.set('VOTOS');
+      this.wins.push(new Label(team, -7.52, 0.22, 3.8, 0xffdf8b));
 
-      const material = new THREE.MeshPhysicalMaterial({
-        color, emissive: color, emissiveIntensity: 0.12, metalness: 0.35, roughness: 0.35, clearcoat: 0.6, clearcoatRoughness: 0.15,
-      });
       const cubeMaterial = new THREE.MeshBasicMaterial({ map: tileTexture, alphaTest: 0.5 });
       const stack = new THREE.InstancedMesh(tileGeometry, cubeMaterial, cubeCountForVotes(target));
       stack.count = 0;
@@ -205,11 +202,6 @@ export class CompetitionScene {
       team.add(rim);
       this.rims.push(rim);
 
-      for (let i = 0; i < 8; i++) {
-        const spark = new THREE.Mesh(sparkGeometry, material);
-        team.add(spark);
-        this.sparks[side].push(spark);
-      }
     }
 
     scene.add(this.bannerGroup);
@@ -273,11 +265,6 @@ export class CompetitionScene {
             if (wrote) stack.instanceMatrix.needsUpdate = true;
             if (colored && stack.instanceColor) stack.instanceColor.needsUpdate = true;
           }
-          this.sparks[i].forEach((spark, j) => {
-            const angle = time * (0.55 + j * 0.025) + j * Math.PI / 4;
-            spark.position.set(Math.cos(angle) * 1.4, -2.35 + Math.sin(angle) * 1.3, 0.5);
-            spark.rotation.set(time * 1.5 + j, time + j, 0);
-          });
         });
         return true;
       },
@@ -350,6 +337,10 @@ export class CompetitionScene {
       this.names[i].set(names[i].toUpperCase());
       this.physics[i]?.setVotes(scores[i]);
     }
+  }
+
+  renderWins(wins: [number, number]): void {
+    this.wins.forEach((label, index) => label.set(`VICTORIAS HOY: ${wins[index]}`));
   }
 
   animateVote(index: number): void {
