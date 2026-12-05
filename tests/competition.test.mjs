@@ -136,15 +136,66 @@ test('suma una victoria al ganador pero no en un empate', async () => {
       frozen: false,
       winnerTimer: 0,
       tally: { current: () => [0, 0], record: (winner) => { recorded.push(winner); return [1, 0]; } },
-      visual: { render() {}, renderWins() {}, playVote() {}, animateVote() {}, announce() {}, playVictory() {} },
+      visual: { render() {}, renderWins() {}, playVote() {}, animateVote() {}, announce() {}, playVictory() {}, scoresSettled: () => true },
     });
     competition.vote('Messi');
+    competition.drain();
     competition.drain();
     assert.deepEqual(recorded, [0]);
     competition.frozen = false;
     competition.vote('Messi CR7');
     competition.drain();
+    competition.drain();
     assert.deepEqual(recorded, [0]);
+  } finally {
+    globalThis.window = originalWindow;
+    await server.close();
+  }
+});
+
+test('CR7 gana con 5000 propios, no con 2500 cada uno, y espera a los marcadores visibles', async () => {
+  const server = await createServer({ configFile: false, server: { middlewareMode: true }, appType: 'custom' });
+  const originalWindow = globalThis.window;
+  globalThis.window = { setTimeout: () => 1 };
+  try {
+    const { Competition } = await server.ssrLoadModule('/src/competition/competition.ts');
+    let scores = [0, 0];
+    let settled = false;
+    const announcements = [];
+    const recorded = [];
+    const competition = Object.assign(Object.create(Competition.prototype), {
+      match: new Match({ names: ['Messi', 'CR7'], target: 5000 }),
+      queue: [],
+      frozen: false,
+      pendingWinner: null,
+      winnerTimer: 0,
+      tally: { current: () => [0, 0], record: (winner) => { recorded.push(winner); return [0, 1]; } },
+      visual: {
+        render(_names, current) { scores = current; },
+        renderWins() {}, playVote() {}, animateVote() {}, playVictory() {},
+        scoresSettled: () => settled,
+        announce: (message) => announcements.push(message),
+      },
+    });
+    competition.voteGift(2500);
+    while (competition.queue.length) competition.drain();
+    assert.deepEqual(scores, [2500, 2500]);
+    assert.equal(competition.frozen, false);
+    for (let i = 0; i < 2499; i++) competition.vote('CR7');
+    while (competition.queue.length) competition.drain();
+    assert.deepEqual(scores, [2500, 4999]);
+    assert.equal(competition.frozen, false);
+    competition.vote('CR7');
+    competition.drain();
+    assert.deepEqual(scores, [2500, 5000]);
+    assert.equal(competition.frozen, true);
+    competition.drain();
+    assert.deepEqual(announcements, []);
+    assert.deepEqual(recorded, []);
+    settled = true;
+    competition.drain();
+    assert.deepEqual(announcements, ['¡CR7 GANA!']);
+    assert.deepEqual(recorded, [1]);
   } finally {
     globalThis.window = originalWindow;
     await server.close();

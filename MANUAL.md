@@ -55,14 +55,14 @@ Las fotos de ejemplo están bajo [CC BY 2.0](https://creativecommons.org/license
 - Messi: [M.Caimary, Lionel Messi 2, 2011](https://commons.wikimedia.org/wiki/File:Lionel_Messi_2,_2011.jpg), CC BY 2.0; recortada en pantalla.
 - CR7: [Gordon Flood, C Ronaldo](https://commons.wikimedia.org/wiki/File:C_Ronaldo.jpg), CC BY 2.0; recortada en pantalla.
 
-Las fotos llenan cada mitad de la pantalla y se recortan para cubrirla; los textos y los bloques se renderizan sobre ellas en 3D. El lienzo sigue siendo transparente fuera de las imágenes o donde estas tengan transparencia. Por cada diez votos completos cae un cubo sobre la base; los cubos chocan y pueden caerse sin afectar al marcador. Si llegan muchos votos juntos, los cubos aparecen progresivamente. Al alcanzar la meta, se celebra la victoria y comienza una nueva ronda. El número muestra el total exacto, sin mostrar la meta en pantalla.
+Las fotos llenan cada mitad de la pantalla y se recortan para cubrirla; los textos y los bloques se renderizan sobre ellas en 3D. El lienzo sigue siendo transparente fuera de las imágenes o donde estas tengan transparencia. Por cada voto cae un cubo sobre la base; los cubos chocan y pueden caerse sin afectar al marcador. Si llegan muchos votos juntos, los cubos aparecen progresivamente. La victoria se celebra cuando los marcadores visibles terminan de alcanzar los votos recibidos; después comienza una nueva ronda.
 Al iniciar una ronda, las bases están vacías: el primer cubo aparece al llegar a diez votos.
 
 Cada voto produce un sonido breve; además, cada cubo produce otro sonido al chocar por primera vez. Si el navegador bloquea la reproducción automática, haz clic en la página o interactúa con la fuente de navegador en OBS para habilitar el audio. Ajusta su volumen en el mezclador de OBS.
 
 Para comprobar la transparencia, coloca la fuente de navegador encima de otra fuente en OBS: un navegador o una escena vacía pueden mostrar negro o blanco detrás de las zonas transparentes.
 
-Cada evento `text` recibido suma como máximo un voto por cada nombre completo mencionado, sin distinguir mayúsculas ni tildes; si aparecen ambos, ambos reciben un voto. No cuentan fragmentos de otras palabras. Los regalos suman votos a **ambos** competidores: se usa `diamonds` si se proporciona y, si no, `count`. Al llegar a la meta se anuncia la victoria; si ambos llegan a la vez, se anuncia un empate. Durante el anuncio no se aceptan votos. Cada navegador mantiene su propio marcador mientras está conectado.
+Cada evento `text` recibido suma como máximo un voto por cada nombre completo mencionado, sin distinguir mayúsculas ni tildes; si aparecen ambos, ambos reciben un voto. No cuentan fragmentos de otras palabras. Los regalos suman votos a **ambos** competidores: se usa `diamonds` si se proporciona y, si no, `count`. Gana quien alcanza la meta individual, no la suma de ambos; si ambos llegan a la vez, se anuncia un empate. No se aceptan votos mientras terminan los cubos ni durante el anuncio. Cada navegador mantiene su propio marcador mientras está conectado.
 
 ```json
 { "action": "text", "sender": "@ana", "text": "¡Vamos Messi!" }

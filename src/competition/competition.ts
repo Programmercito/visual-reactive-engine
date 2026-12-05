@@ -13,6 +13,7 @@ export class Competition {
   private tally: WinTally;
   private winnerTimer = 0;
   private frozen = false;
+  private pendingWinner: MatchResult | null = null;
   private queue: QueuedVote[] = [];
 
   constructor(config: MatchConfig, scene: THREE.Scene, engine: AnimationEngine, photoUrls: [string, string]) {
@@ -56,6 +57,14 @@ export class Competition {
 
   private drain(): void {
     this.visual.renderWins(this.tally.current());
+    if (this.pendingWinner) {
+      if (this.visual.scoresSettled()) {
+        const winner = this.pendingWinner.winner;
+        this.pendingWinner = null;
+        if (winner !== null) this.celebrate(winner);
+      }
+      return;
+    }
     if (!this.queue.length) return;
     const queued = this.queue.reduce((total, entry) =>
       Math.min(100, total + (entry.type === 'text' ? 1 : entry.remaining)), 0);
@@ -91,20 +100,24 @@ export class Competition {
     if (result.winner !== null) {
       this.queue.length = 0;
       this.frozen = true;
-      const message = result.winner === 'tie'
-        ? '¡EMPATE! Nueva ronda'
-        : `¡${this.match.config.names[result.winner]} GANA!`;
-      this.visual.announce(message.toUpperCase());
-      if (result.winner !== 'tie') {
-        this.visual.renderWins(this.tally.record(result.winner));
-        this.visual.playVictory();
-      }
-      clearTimeout(this.winnerTimer);
-      this.winnerTimer = window.setTimeout(() => {
-        this.visual.clearAnnouncement();
-        this.visual.render(this.match.config.names, [0, 0]);
-        this.frozen = false;
-      }, 4000);
+      this.pendingWinner = result;
     }
+  }
+
+  private celebrate(winner: 0 | 1 | 'tie'): void {
+    const message = winner === 'tie'
+      ? '¡EMPATE! Nueva ronda'
+      : `¡${this.match.config.names[winner]} GANA!`;
+    this.visual.announce(message.toUpperCase());
+    if (winner !== 'tie') {
+      this.visual.renderWins(this.tally.record(winner));
+      this.visual.playVictory();
+    }
+    clearTimeout(this.winnerTimer);
+    this.winnerTimer = window.setTimeout(() => {
+      this.visual.clearAnnouncement();
+      this.visual.render(this.match.config.names, [0, 0]);
+      this.frozen = false;
+    }, 4000);
   }
 }

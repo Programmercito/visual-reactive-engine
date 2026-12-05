@@ -343,6 +343,11 @@ export class CompetitionScene {
     this.wins.forEach((label, index) => label.set(`VICTORIAS HOY: ${wins[index]}`));
   }
 
+  scoresSettled(): boolean {
+    return this.physics.length === 2
+      && this.shownScores.every((score, index) => score === this.currentScores[index]);
+  }
+
   animateVote(index: number): void {
     this.scores[index].pulse();
   }
