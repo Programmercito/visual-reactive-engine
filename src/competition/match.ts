@@ -68,8 +68,17 @@ export class Match {
       containsName(text, this.config.names[0]),
       containsName(text, this.config.names[1]),
     ];
-    if (matched[0]) this.scores[0]++;
-    if (matched[1]) this.scores[1]++;
+    return this.addVotes(matched, 1);
+  }
+
+  voteGift(count: number): MatchResult {
+    const untilWinner = Math.min(...this.scores.map((score) => this.config.target - score));
+    return this.addVotes([true, true], Math.min(count, untilWinner));
+  }
+
+  private addVotes(matched: [boolean, boolean], count: number): MatchResult {
+    if (matched[0]) this.scores[0] += count;
+    if (matched[1]) this.scores[1] += count;
     const scores: [number, number] = [...this.scores];
     const reached = scores.map((score) => score >= this.config.target);
     const winner = reached[0] && reached[1] ? 'tie' : reached[0] ? 0 : reached[1] ? 1 : null;

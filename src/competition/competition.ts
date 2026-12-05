@@ -4,13 +4,14 @@ import { Match, votesPerTick, type MatchConfig, type MatchResult } from './match
 import { CompetitionScene, loadPortrait } from './competition-scene';
 
 const TICK_MS = 100;
+type QueuedVote = { type: 'text'; text: string } | { type: 'gift'; remaining: number };
 
 export class Competition {
   private match: Match;
   private visual: CompetitionScene;
   private winnerTimer = 0;
   private frozen = false;
-  private queue: string[] = [];
+  private queue: QueuedVote[] = [];
 
   constructor(config: MatchConfig, scene: THREE.Scene, engine: AnimationEngine, photoUrls: [string, string]) {
     this.match = new Match(config);
@@ -35,16 +36,35 @@ export class Competition {
 
   vote(text: string): void {
     if (this.frozen) return;
-    this.queue.push(text);
+    this.queue.push({ type: 'text', text });
+  }
+
+  voteGift(count: number): void {
+    if (this.frozen || count === 0) return;
+    this.queue.push({ type: 'gift', remaining: count });
   }
 
   private drain(): void {
     if (!this.queue.length) return;
-    const texts = this.queue.splice(0, votesPerTick(this.queue.length));
+    const queued = this.queue.reduce((total, entry) =>
+      Math.min(100, total + (entry.type === 'text' ? 1 : entry.remaining)), 0);
+    let budget = votesPerTick(queued);
     const matched: [boolean, boolean] = [false, false];
     let result: MatchResult | null = null;
-    for (const text of texts) {
-      const step = this.match.vote(text);
+    while (budget > 0 && this.queue.length) {
+      const entry = this.queue[0];
+      let step: MatchResult;
+      if (entry.type === 'text') {
+        this.queue.shift();
+        step = this.match.vote(entry.text);
+        budget--;
+      } else {
+        const count = Math.min(entry.remaining, budget);
+        entry.remaining -= count;
+        if (entry.remaining === 0) this.queue.shift();
+        step = this.match.voteGift(count);
+        budget -= count;
+      }
       step.matched.forEach((hit, index) => { matched[index] ||= hit; });
       result = step;
       if (step.winner !== null) break;

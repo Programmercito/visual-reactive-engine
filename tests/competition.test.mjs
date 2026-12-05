@@ -1,6 +1,8 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { Match, portraitCrop, portraitForCompetitor, validateConfig, votesPerTick } from '../src/competition/match.ts';
+import { EventManager } from '../src/api/events.ts';
+import { createServer } from 'vite';
 import Rapier from '@dimforge/rapier3d-compat';
 import { cubeCountForVotes } from '../src/competition/cube-layout.ts';
 import { CUBE_SIZE, CubePhysics, PILE_DEPTH } from '../src/competition/cube-physics.ts';
@@ -30,6 +32,73 @@ test('resuelve un empate y valida la configuración', () => {
   assert.ok(validateConfig({ names: ['José', 'jose'], target: 3 }));
   assert.ok(validateConfig({ names: ['A', 'B'], target: 0 }));
   assert.ok(validateConfig({ names: [' ', 'B'], target: 1 }));
+});
+
+test('normaliza diamantes opcionales sin confundir cero con ausencia', () => {
+  const events = new EventManager();
+  const received = [];
+  events.onAction((action) => received.push(action));
+  events.process({ action: 'gift', gift: 'Rosa', count: 3, diamonds: 6 });
+  events.process({ action: 'gift', gift: 'Rosa', count: 3, diamonds: 0 });
+  events.process({ action: 'gift', gift: 'Rosa', count: 3 });
+  events.process({ action: 'gift', gift: 'Rosa', count: 3, diamonds: null });
+  events.process({ action: 'gift', gift: 'Rosa', count: 3, diamonds: '' });
+  assert.deepEqual(received.map((action) => action.diamonds ?? action.count), [6, 0, 3, 3, 3]);
+});
+
+test('rechaza diamantes inválidos en vez de contar regalos por error', () => {
+  const events = new EventManager();
+  const received = [];
+  events.onAction((action) => received.push(action));
+  const originalError = console.error;
+  const errors = [];
+  console.error = (...args) => errors.push(args);
+  try {
+    for (const diamonds of [-1, 1.5, '2', Number.MAX_SAFE_INTEGER + 1]) {
+      events.process({ action: 'gift', gift: 'Rosa', diamonds });
+    }
+  } finally {
+    console.error = originalError;
+  }
+  assert.equal(received.length, 0);
+  assert.equal(errors.length, 4);
+});
+
+test('los votos de regalo se suman a ambos y respetan la victoria y el empate', () => {
+  const match = new Match({ names: ['Messi', 'CR7'], target: 5 });
+  match.vote('Messi');
+  assert.deepEqual(match.voteGift(3), { matched: [true, true], scores: [4, 3], winner: null });
+  assert.deepEqual(match.voteGift(1), { matched: [true, true], scores: [5, 4], winner: 0 });
+  assert.deepEqual(match.voteGift(5), { matched: [true, true], scores: [5, 5], winner: 'tie' });
+  match.vote('Messi');
+  assert.deepEqual(match.voteGift(5), { matched: [true, true], scores: [5, 4], winner: 0 });
+});
+
+test('la cola procesa regalos y mensajes en orden sin perder votos', async () => {
+  const server = await createServer({ configFile: false, server: { middlewareMode: true }, appType: 'custom' });
+  try {
+    const { Competition } = await server.ssrLoadModule('/src/competition/competition.ts');
+    let scores = [0, 0];
+    const competition = Object.assign(Object.create(Competition.prototype), {
+      match: new Match({ names: ['Messi', 'CR7'], target: 100 }),
+      queue: [],
+      frozen: false,
+      visual: {
+        render(_names, current) { scores = current; },
+        playVote() {},
+        animateVote() {},
+      },
+    });
+    competition.voteGift(0);
+    competition.voteGift(20);
+    competition.vote('Messi');
+    competition.drain();
+    assert.deepEqual(scores, [3, 3]);
+    while (competition.queue.length) competition.drain();
+    assert.deepEqual(scores, [21, 20]);
+  } finally {
+    await server.close();
+  }
 });
 
 test('una ráfaga de 5000 votos se libera a un ritmo legible, sin lotes gigantes', () => {

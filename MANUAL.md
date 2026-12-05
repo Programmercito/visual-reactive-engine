@@ -62,7 +62,7 @@ Cada voto produce un sonido breve; además, cada cubo produce otro sonido al cho
 
 Para comprobar la transparencia, coloca la fuente de navegador encima de otra fuente en OBS: un navegador o una escena vacía pueden mostrar negro o blanco detrás de las zonas transparentes.
 
-Cada evento `text` recibido suma como máximo un voto por cada nombre completo mencionado, sin distinguir mayúsculas ni tildes; si aparecen ambos, ambos reciben un voto. No cuentan fragmentos de otras palabras ni eventos de regalo. Al llegar a la meta se anuncia la victoria y comienza inmediatamente otra ronda; los mensajes siguen contando durante el anuncio. Si ambos llegan a la meta con el mismo mensaje, se anuncia un empate. Cada navegador mantiene su propio marcador mientras está conectado.
+Cada evento `text` recibido suma como máximo un voto por cada nombre completo mencionado, sin distinguir mayúsculas ni tildes; si aparecen ambos, ambos reciben un voto. No cuentan fragmentos de otras palabras. Los regalos suman votos a **ambos** competidores: se usa `diamonds` si se proporciona y, si no, `count`. Al llegar a la meta se anuncia la victoria; si ambos llegan a la vez, se anuncia un empate. Durante el anuncio no se aceptan votos. Cada navegador mantiene su propio marcador mientras está conectado.
 
 ```json
 { "action": "text", "sender": "@ana", "text": "¡Vamos Messi!" }
@@ -98,16 +98,18 @@ Conecta cualquier cliente a `ws://localhost:8787` y envía JSON:
 { "action": "text", "sender": "@ana", "text": "Nuevo seguidor", "duration": 5 }
 ```
 
-Los regalos usan un evento independiente. `gift` es el nombre del regalo, `count` la cantidad (por defecto `1`) y `sender` es opcional:
+Los regalos usan un evento independiente. `gift` es el nombre del regalo, `count` la cantidad de regalos (por defecto `1`) y `sender` es opcional. `diamonds` también es opcional: indica los diamantes **totales del evento**, no por unidad. El receptor no multiplica `diamonds` por `count`.
 
 ```json
-{ "action": "gift", "sender": "@ana", "gift": "Rosa", "count": 334, "duration": 5 }
+{ "action": "gift", "sender": "@ana", "gift": "Rosa", "count": 3, "diamonds": 6, "duration": 5 }
 ```
 
-También se envía por HTTP con el mismo endpoint `POST /event`. Un regalo usa la misma animación que un comentario —cohete, fuegos artificiales y texto— y añade un objeto 3D: una rosa animada para `Rosa`/`Rose` o una caja que se abre para los demás. El texto muestra al donante, el regalo y su cantidad debajo del objeto. Texto, regalos y demás efectos visuales comparten una única cola FIFO, con un máximo de tres eventos activos y posiciones reservadas para que no se pisen. El cohete y los fuegos artificiales forman parte del mismo evento de regalo. Para regalos reales de TikTok, un conector externo debe traducir los eventos de TikTok a este formato; el detector `gift-detector` ya realiza esa traducción.
+En competencia, este ejemplo suma **6 votos a cada competidor**. Si no envías `diamonds` (o envías `null` o `""`), suma los 3 regalos a cada uno. `diamonds: 0` suma cero votos. Si lo envías, debe ser un entero no negativo; un valor inválido hace que se descarte el evento y se registre un error en la consola del navegador.
+
+También se envía por HTTP con el mismo endpoint `POST /event`. En modo clásico, un regalo usa la misma animación que un comentario —cohete, fuegos artificiales y texto— y añade un objeto 3D: una rosa animada para `Rosa`/`Rose` o una caja que se abre para los demás. El texto muestra al donante, el regalo y su cantidad debajo del objeto; `diamonds` no cambia ese modo. Texto, regalos y demás efectos visuales comparten una única cola FIFO, con un máximo de tres eventos activos y posiciones reservadas para que no se pisen. El cohete y los fuegos artificiales forman parte del mismo evento de regalo. Para regalos reales de TikTok, un conector externo debe traducir los eventos de TikTok a este formato, incluyendo `diamonds` cuando esté disponible.
 
 ```powershell
-$body = '{"action":"gift","sender":"@ana","gift":"Rosa","count":334,"duration":5}'
+$body = '{"action":"gift","sender":"@ana","gift":"Rosa","count":3,"diamonds":6,"duration":5}'
 
 curl.exe -X POST http://localhost:8787/event `
   -H "Content-Type: application/json" `
@@ -139,7 +141,7 @@ curl.exe -X POST http://localhost:8787/event `
 | Acción | Campos | Descripción |
 |--------|--------|-------------|
 | `text` | `text`, `sender`, `mode`, `duration` | Muestra el nombre del remitente, seguido de `:`, pequeño sobre el texto principal |
-| `gift` | `gift`, `sender`, `count`, `duration` | Animación 3D de regalo, con donante y cantidad |
+| `gift` | `gift`, `sender`, `count`, `diamonds`, `duration` | Animación de regalo o votos en competencia |
 | `show-image` | `image`, `x`, `y`, `scale`, `duration` | Imagen flotante PNG/WebP |
 | `particles` | `preset`, `x`, `y`, `duration` | Sistema de partículas |
 | `explosion` | `preset`, `x`, `y`, `duration` | Partículas + luz puntual |

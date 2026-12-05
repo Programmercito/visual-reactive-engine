@@ -99,6 +99,10 @@ events.onAction((action: VisualAction) => {
     competition.vote(action.text);
     return;
   }
+  if (competition && action.type === 'gift') {
+    competition.voteGift(action.diamonds ?? action.count);
+    return;
+  }
   if (competition && action.type !== 'set-mode' && action.type !== 'clear') return;
   switch (action.type) {
     case 'text':
