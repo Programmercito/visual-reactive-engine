@@ -46,7 +46,7 @@ function containsName(text: string, name: string): boolean {
 }
 
 const MIN_VOTES_PER_TICK = 1;
-const MAX_VOTES_PER_TICK = 4;
+const MAX_VOTES_PER_TICK = 10;
 
 // Keeps the race readable: a burst is queued and released at a steady, human-visible pace.
 export function votesPerTick(queued: number): number {

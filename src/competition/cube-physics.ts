@@ -4,9 +4,17 @@ import { cubeCountForVotes } from './cube-layout.ts';
 const STEP = 1 / 60;
 // About one second of spawning for a 2000-vote burst, so cubes finish with the counter.
 const MAX_SPAWN_PER_STEP = 40;
+// Cubes allowed in the air at once; keeps the simulated body count low while the queue drains.
+const MAX_IN_FLIGHT = 40;
 // Gap left above the highest cube in the column a new cube drops onto.
 const SPAWN_GAP = 0.4;
+// Column-top rescans run a few times per second instead of every physics step.
+const SCAN_EVERY_STEPS = 15;
 export const CUBE_SIZE = 0.2;
+
+function columnKey(column: number, row: number): number {
+  return (column + 1000) * 2000 + (row + 1000);
+}
 // Depth of the pile in cubes: enough room for a dense pile without spilling sideways.
 export const PILE_DEPTH = CUBE_SIZE * 6;
 // Tall enough that a full pile stays inside the walls instead of spilling over the top.
@@ -29,9 +37,12 @@ export class CubePhysics {
   private world: Rapier.World;
   private events: Rapier.EventQueue;
   private awaitingImpact = new Set<number>();
+  // Highest cube top seen in each grid column, so spawning does not scan every cube.
+  private columnTops = new Map<number, number>();
   private votes = 0;
   private pending = 0;
   private accumulator = 0;
+  private stepsSinceScan = 0;
   private rapier: typeof Rapier;
   private random: () => number;
   private onImpact?: () => void;
@@ -74,6 +85,9 @@ export class CubePhysics {
     return this.pending + this.awaitingImpact.size;
   }
 
+  // Bumps only when existing body indices shift (a removal or clear); appended cubes keep their index.
+  layoutVersion = 0;
+
   setSpawnTop(top: number): void {
     this.spawnTop = top;
   }
@@ -89,7 +103,7 @@ export class CubePhysics {
     while (this.accumulator >= STEP) {
       this.accumulator -= STEP;
       if (this.pending > 0) {
-        for (let n = Math.min(this.pending, MAX_SPAWN_PER_STEP); n > 0; n--) {
+        for (let n = Math.min(this.pending, MAX_SPAWN_PER_STEP); n > 0 && this.awaitingImpact.size < MAX_IN_FLIGHT; n--) {
           if (this.spawn()) this.pending--;
         }
       }
@@ -99,12 +113,27 @@ export class CubePhysics {
         if (this.awaitingImpact.delete(first)) this.onImpact?.();
         if (this.awaitingImpact.delete(second)) this.onImpact?.();
       });
-      for (let i = this.bodies.length - 1; i >= 0; i--) {
-        if (this.bodies[i].translation().y < -4.65) {
-          this.awaitingImpact.delete(this.bodies[i].collider(0).handle);
-          this.world.removeRigidBody(this.bodies[i]);
-          this.bodies.splice(i, 1);
-        }
+      // Scanning every body each step is the costly part; a few times per second is plenty.
+      if (++this.stepsSinceScan >= SCAN_EVERY_STEPS) {
+        this.stepsSinceScan = 0;
+        this.scan();
+      }
+    }
+  }
+
+  // Drops cubes that fell out of the plate and refreshes the per-column tops used by spawn().
+  private scan(): void {
+    this.columnTops.clear();
+    for (let i = this.bodies.length - 1; i >= 0; i--) {
+      const position = this.bodies[i].translation();
+      if (position.y < -4.65) {
+        this.awaitingImpact.delete(this.bodies[i].collider(0).handle);
+        this.world.removeRigidBody(this.bodies[i]);
+        this.bodies.splice(i, 1);
+        this.layoutVersion++;
+      } else {
+        const key = columnKey(Math.round(position.x / CUBE_SIZE), Math.round(position.z / CUBE_SIZE));
+        this.columnTops.set(key, Math.max(this.columnTops.get(key) ?? -Infinity, position.y));
       }
     }
   }
@@ -112,7 +141,9 @@ export class CubePhysics {
   clear(): void {
     this.bodies.forEach((body) => this.world.removeRigidBody(body));
     this.bodies.length = 0;
+    this.layoutVersion++;
     this.awaitingImpact.clear();
+    this.columnTops.clear();
     this.votes = 0;
     this.pending = 0;
     this.accumulator = 0;
@@ -123,14 +154,16 @@ export class CubePhysics {
     const x = (this.random() - 0.5) * (this.bounds.width - CUBE_SIZE);
     const z = (this.random() - 0.5) * (this.bounds.depth - CUBE_SIZE);
     // Every cube enters from the top edge of the frame, but never inside the column's pile.
+    const column = Math.round(x / CUBE_SIZE);
+    const row = Math.round(z / CUBE_SIZE);
     let highest = -Infinity;
-    for (const body of this.bodies) {
-      const position = body.translation();
-      if (Math.abs(position.x - x) < CUBE_SIZE && Math.abs(position.z - z) < CUBE_SIZE) {
-        highest = Math.max(highest, position.y);
+    for (let dc = -1; dc <= 1; dc++) {
+      for (let dr = -1; dr <= 1; dr++) {
+        highest = Math.max(highest, this.columnTops.get(columnKey(column + dc, row + dr)) ?? -Infinity);
       }
     }
     const y = Math.max(this.spawnTop, highest + CUBE_SIZE) + SPAWN_GAP;
+    this.columnTops.set(columnKey(column, row), Math.max(this.columnTops.get(columnKey(column, row)) ?? -Infinity, y));
     const body = this.world.createRigidBody(
       this.rapier.RigidBodyDesc.dynamic()
         .setCcdEnabled(true)

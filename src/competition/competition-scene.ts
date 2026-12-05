@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import gsap from 'gsap';
 import { TextGeometry } from 'three/addons/geometries/TextGeometry.js';
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import type { Font } from 'three/addons/loaders/FontLoader.js';
 import type { AnimationEngine } from '../core/animation-engine';
 import { getFont } from '../effects/text-font';
@@ -35,6 +34,37 @@ function placeholder(color: number): THREE.CanvasTexture {
   ctx.fill();
   ctx.beginPath();
   ctx.ellipse(256, 780, 205, 260, 0, 0, Math.PI * 2);
+  ctx.fill();
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+// White rounded tile with a soft gradient and highlight; instance colors tint it per cube.
+function cubeTexture(): THREE.CanvasTexture {
+  const size = 128;
+  const radius = 26;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const inset = 6;
+  const edge = size - inset;
+  ctx.beginPath();
+  ctx.moveTo(inset + radius, inset);
+  ctx.arcTo(edge, inset, edge, edge, radius);
+  ctx.arcTo(edge, edge, inset, edge, radius);
+  ctx.arcTo(inset, edge, inset, inset, radius);
+  ctx.arcTo(inset, inset, edge, inset, radius);
+  ctx.closePath();
+  const gradient = ctx.createLinearGradient(0, inset, 0, edge);
+  gradient.addColorStop(0, '#ffffff');
+  gradient.addColorStop(1, '#c9d2e0');
+  ctx.fillStyle = gradient;
+  ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,.7)';
+  ctx.beginPath();
+  ctx.roundRect(16, 14, size - 40, 18, 9);
   ctx.fill();
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -109,6 +139,9 @@ export class CompetitionScene {
   private physics: CubePhysics[] = [];
   private cubeSpawnTimes = new WeakMap<CubePhysics['bodies'][number], number>();
   private cubeColors = new WeakMap<CubePhysics['bodies'][number], THREE.Color>();
+  // Per team: the layout version last seen and how many instances have been written for it.
+  private layoutSeen = [-1, -1];
+  private written = [0, 0];
   private sound: CubeSound | null = null;
   private currentScores: [number, number] = [0, 0];
   private shownScores: [number, number] = [-1, -1];
@@ -124,7 +157,8 @@ export class CompetitionScene {
   private frameTop = 8;
 
   constructor(scene: THREE.Scene, engine: AnimationEngine, target: number) {
-    const boxGeometry = new RoundedBoxGeometry(CUBE_SIZE, CUBE_SIZE, CUBE_SIZE, 3, 0.035);
+    const tileGeometry = new THREE.PlaneGeometry(CUBE_SIZE, CUBE_SIZE);
+    const tileTexture = cubeTexture();
     const sparkGeometry = new THREE.OctahedronGeometry(0.06);
     const photoGeometry = new THREE.PlaneGeometry(1, 1);
 
@@ -147,11 +181,8 @@ export class CompetitionScene {
       const material = new THREE.MeshPhysicalMaterial({
         color, emissive: color, emissiveIntensity: 0.12, metalness: 0.35, roughness: 0.35, clearcoat: 0.6, clearcoatRoughness: 0.15,
       });
-      const cubeMaterial = new THREE.MeshPhysicalMaterial({
-        color: 0xffffff, emissive: color, emissiveIntensity: 0.08, metalness: 0, roughness: 0.18,
-        clearcoat: 1, clearcoatRoughness: 0.04, iridescence: 0.25, iridescenceIOR: 1.3, specularIntensity: 1,
-      });
-      const stack = new THREE.InstancedMesh(boxGeometry, cubeMaterial, cubeCountForVotes(target));
+      const cubeMaterial = new THREE.MeshBasicMaterial({ map: tileTexture, alphaTest: 0.5 });
+      const stack = new THREE.InstancedMesh(tileGeometry, cubeMaterial, cubeCountForVotes(target));
       stack.count = 0;
       stack.frustumCulled = false;
       stack.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -202,28 +233,45 @@ export class CompetitionScene {
               this.shownScores[i] = landed;
               this.scores[i].set(String(landed));
             }
+            const stack = this.stacks[i];
+            if (physics.layoutVersion !== this.layoutSeen[i]) {
+              // Indices shifted, so every instance must be rewritten.
+              this.layoutSeen[i] = physics.layoutVersion;
+              this.written[i] = 0;
+            }
+            let wrote = false;
+            let colored = false;
             physics.bodies.forEach((body, index) => {
-              const position = body.translation();
-              const rotation = body.rotation();
+              const isNew = index >= this.written[i];
               let spawnedAt = this.cubeSpawnTimes.get(body);
               if (spawnedAt === undefined) {
                 spawnedAt = time;
                 this.cubeSpawnTimes.set(body, spawnedAt);
                 this.cubeColors.set(body, cubeShade(COLORS[i]));
               }
-              this.stacks[i].setColorAt(index, this.cubeColors.get(body)!);
+              const popping = time - spawnedAt < CUBE_POP_DURATION;
+              // Resting cubes keep the matrix they were last given, so skip them.
+              if (!isNew && !popping && body.isSleeping()) return;
+              if (isNew) {
+                stack.setColorAt(index, this.cubeColors.get(body)!);
+                colored = true;
+              }
+              const position = body.translation();
+              const rotation = body.rotation();
+              // Tiles are flat, so only the spin around the view axis is kept.
+              const spin = 2 * Math.atan2(rotation.z, rotation.w);
               const grow = cubePop(Math.min(1, (time - spawnedAt) / CUBE_POP_DURATION));
               this.cubeTransform.position.set(position.x, position.y, position.z);
-              this.cubeTransform.quaternion.set(rotation.x, rotation.y, rotation.z, rotation.w);
+              this.cubeTransform.rotation.set(0, 0, spin);
               this.cubeTransform.scale.setScalar(Math.max(grow, 0.001));
               this.cubeTransform.updateMatrix();
-              this.stacks[i].setMatrixAt(index, this.cubeTransform.matrix);
+              stack.setMatrixAt(index, this.cubeTransform.matrix);
+              wrote = true;
             });
-            this.stacks[i].count = physics.bodies.length;
-            if (physics.bodies.length) {
-              this.stacks[i].instanceMatrix.needsUpdate = true;
-              if (this.stacks[i].instanceColor) this.stacks[i].instanceColor!.needsUpdate = true;
-            }
+            this.written[i] = physics.bodies.length;
+            stack.count = physics.bodies.length;
+            if (wrote) stack.instanceMatrix.needsUpdate = true;
+            if (colored && stack.instanceColor) stack.instanceColor.needsUpdate = true;
           }
           this.sparks[i].forEach((spark, j) => {
             const angle = time * (0.55 + j * 0.025) + j * Math.PI / 4;

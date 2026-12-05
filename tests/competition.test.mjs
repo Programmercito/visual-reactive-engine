@@ -42,8 +42,8 @@ test('una ráfaga de 5000 votos se libera a un ritmo legible, sin lotes gigantes
     queued -= batch;
     ticks++;
   }
-  assert.ok(largest <= 4, `lote máximo ${largest}`);
-  assert.ok(ticks * 0.1 >= 100, `tardó solo ${ticks * 0.1}s`);
+  assert.ok(largest <= 10, `lote máximo ${largest}`);
+  assert.ok(ticks * 0.1 >= 50, `tardó solo ${ticks * 0.1}s`);
 });
 
 test('genera un cubo por cada voto', () => {
