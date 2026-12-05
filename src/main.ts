@@ -78,9 +78,15 @@ if (competition) {
 
 // ---- Resize ----
 function onResize() {
-  const w = window.innerWidth;
-  const h = window.innerHeight;
-  renderer.setSize(w, h);
+  // Competition keeps a fixed phone proportion (9:16); CSS scales the canvas box to fit the window.
+  const w = competition ? 540 : window.innerWidth;
+  const h = competition ? 960 : window.innerHeight;
+  renderer.setSize(w, h, !competition);
+  if (competition) {
+    // The renderer's initial window-size style would override the CSS box.
+    canvas.style.width = '';
+    canvas.style.height = '';
+  }
   updateCameraOnResize(camera, w / h);
   competition?.resize(camera);
 }

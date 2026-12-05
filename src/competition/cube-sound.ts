@@ -72,6 +72,25 @@ export class CubeSound {
     gain.gain.exponentialRampToValueAtTime(0.0001, time + 0.09);
   }
 
+  playVictory(): void {
+    if (!this.isReady()) return;
+    const time = this.context.currentTime;
+    [523.25, 659.25, 783.99, 1046.5].forEach((frequency, index) => {
+      const start = time + index * 0.16;
+      const tone = this.context.createOscillator();
+      const gain = this.context.createGain();
+      tone.type = 'triangle';
+      tone.frequency.setValueAtTime(frequency, start);
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(0.16, start + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.5);
+      tone.connect(gain);
+      gain.connect(this.context.destination);
+      tone.start(start);
+      tone.stop(start + 0.5);
+    });
+  }
+
   private isReady(): boolean {
     if (this.context.state !== 'running') {
       if (!this.warned) {

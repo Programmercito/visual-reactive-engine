@@ -6,7 +6,7 @@ const STEP = 1 / 60;
 const MAX_SPAWN_PER_STEP = 40;
 // Gap left above the highest cube in the column a new cube drops onto.
 const SPAWN_GAP = 0.4;
-export const CUBE_SIZE = 0.22;
+export const CUBE_SIZE = 0.2;
 // Depth of the pile in cubes: enough room for a dense pile without spilling sideways.
 export const PILE_DEPTH = CUBE_SIZE * 6;
 // Tall enough that a full pile stays inside the walls instead of spilling over the top.

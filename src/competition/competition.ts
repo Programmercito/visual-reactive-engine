@@ -64,6 +64,7 @@ export class Competition {
         ? '¡EMPATE! Nueva ronda'
         : `¡${this.match.config.names[result.winner]} GANA!`;
       this.visual.announce(message.toUpperCase());
+      if (result.winner !== 'tie') this.visual.playVictory();
       clearTimeout(this.winnerTimer);
       this.winnerTimer = window.setTimeout(() => {
         this.visual.clearAnnouncement();
