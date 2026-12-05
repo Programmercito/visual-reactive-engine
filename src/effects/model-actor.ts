@@ -12,7 +12,10 @@ export interface ModelActorOptions {
 
 export class ModelActorEffect {
   public group = new THREE.Group();
+  private pivot = new THREE.Group();
   private alive = true;
+  private disposed = false;
+  private elapsed = 0;
   private mixer?: THREE.AnimationMixer;
 
   constructor(
@@ -22,6 +25,7 @@ export class ModelActorEffect {
     const centerY = options.y ?? 0;
     this.group.position.set(options.x ?? 0, centerY - 1.5, 1);
     this.group.scale.set(0, 0, 0);
+    this.group.add(this.pivot);
     this.scene.add(this.group);
 
     const path = `/assets/models/${options.asset}.glb`;
@@ -29,16 +33,18 @@ export class ModelActorEffect {
     loader.load(
       path,
       (gltf) => {
+        if (this.disposed) return;
         const model = gltf.scene;
-        this.group.add(model);
+        this.pivot.add(model);
 
-        // Auto-center and scale to fit vertical frame
+        // Auto-center and scale to fit vertical frame. The offset is in parent
+        // space, so it has to be scaled along with the model.
         const box = new THREE.Box3().setFromObject(model);
         const size = box.getSize(new THREE.Vector3());
         const maxDim = Math.max(size.x, size.y, size.z);
         const scale = 3 / maxDim;
         model.scale.setScalar(scale);
-        box.getCenter(model.position).multiplyScalar(-1);
+        model.position.copy(box.getCenter(new THREE.Vector3())).multiplyScalar(-scale);
 
         if (gltf.animations.length) {
           this.mixer = new THREE.AnimationMixer(model);
@@ -49,16 +55,22 @@ export class ModelActorEffect {
       },
       undefined,
       () => {
-        // Fallback geometry: a shiny icosahedron labelled with the asset name.
+        if (this.disposed) return;
+        // Fallback geometry: a glossy iridescent gem, used until a model exists.
         const geo = new THREE.IcosahedronGeometry(1.2, 1);
-        const mat = new THREE.MeshStandardMaterial({
-          color: 0xff6b00,
-          roughness: 0.3,
-          metalness: 0.8,
-          emissive: 0x331100,
+        const mat = new THREE.MeshPhysicalMaterial({
+          color: 0xff8a2a,
+          roughness: 0.15,
+          metalness: 0.4,
+          clearcoat: 1,
+          clearcoatRoughness: 0.1,
+          iridescence: 1,
+          iridescenceIOR: 1.6,
+          emissive: 0x3a1500,
+          emissiveIntensity: 0.6,
         });
         const mesh = new THREE.Mesh(geo, mat);
-        this.group.add(mesh);
+        this.pivot.add(mesh);
         console.warn(`Model ${path} not found, using fallback geometry.`);
       }
     );
@@ -105,11 +117,16 @@ export class ModelActorEffect {
   }
 
   update(dt: number): boolean {
+    this.elapsed += dt;
+    // Idle float and sway live on the pivot so they don't fight the GSAP tweens on the group.
+    this.pivot.position.y = Math.sin(this.elapsed * 1.8) * 0.12;
+    this.pivot.rotation.y = Math.sin(this.elapsed * 0.9) * 0.22;
     this.mixer?.update(dt);
     return this.alive;
   }
 
   dispose(): void {
+    this.disposed = true;
     this.group.traverse((child) => {
       if (child instanceof THREE.Mesh) {
         child.geometry.dispose();

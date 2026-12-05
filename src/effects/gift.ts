@@ -7,6 +7,10 @@ export interface GiftEffectOptions {
 
 export class GiftEffect {
   readonly group = new THREE.Group();
+  private elapsed = 0;
+  private petals?: THREE.Group;
+  private box?: THREE.Group;
+  private lid?: THREE.Group;
 
   constructor(parent: THREE.Group, options: GiftEffectOptions) {
     this.group.position.set(0, options.y, 4);
@@ -17,6 +21,20 @@ export class GiftEffect {
       this.group.scale.setScalar(0.7);
     } else {
       this.createGiftBox();
+    }
+  }
+
+  update(dt: number): void {
+    this.elapsed += dt;
+    const t = this.elapsed;
+    if (this.petals) {
+      // Rose sways gently and its petals breathe open and closed.
+      this.group.rotation.z = Math.sin(t * 1.1) * 0.06;
+      this.petals.scale.setScalar(1 + Math.sin(t * 2) * 0.04);
+    }
+    if (this.box && this.lid) {
+      this.box.rotation.y = Math.sin(t * 0.8) * 0.35;
+      this.lid.position.y = 0.66 + (Math.sin(t * 2.2) + 1) * 0.06;
     }
   }
 
@@ -49,6 +67,7 @@ export class GiftEffect {
     const petals = new THREE.Group();
     petals.position.y = 0.42;
     this.group.add(petals);
+    this.petals = petals;
     const petalGeometry = new THREE.SphereGeometry(0.18, 14, 10);
     const petalColors = [0xff477e, 0xe91e63, 0xc91650];
     for (let index = 0; index < 9; index += 1) {
@@ -76,6 +95,7 @@ export class GiftEffect {
     const box = new THREE.Group();
     box.position.y = 0.95;
     this.group.add(box);
+    this.box = box;
     const bodyMaterial = new THREE.MeshStandardMaterial({ color: 0x2388ee, roughness: 0.3, metalness: 0.12 });
     const ribbonMaterial = new THREE.MeshStandardMaterial({ color: 0xffd34e, roughness: 0.3, metalness: 0.12 });
 
@@ -91,6 +111,7 @@ export class GiftEffect {
     const lid = new THREE.Group();
     lid.position.y = 0.66;
     box.add(lid);
+    this.lid = lid;
     const lidMesh = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.3, 1.2), bodyMaterial);
     lid.add(lidMesh);
     const lidRibbon = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.31, 0.05), ribbonMaterial);

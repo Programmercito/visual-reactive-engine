@@ -7,10 +7,17 @@ import type { AnimationEngine } from '../core/animation-engine';
 import { getFont } from '../effects/text-font';
 import { portraitCrop } from './match';
 import { cubeCountForVotes } from './cube-layout';
-import { CUBE_SIZE, PLATFORM_RADIUS, CubePhysics } from './cube-physics';
+import { CUBE_SIZE, PILE_DEPTH, CubePhysics } from './cube-physics';
 import { CubeSound } from './cube-sound';
 
 const COLORS = [0x30cfff, 0xff5a87] as const;
+const CUBE_POP_DURATION = 0.5;
+const cubePop = gsap.parseEase('back.out(1.8)');
+
+// Each cube gets its own shade of the team color so the pile stays readable against the platform.
+function cubeShade(base: number): THREE.Color {
+  return new THREE.Color(base).offsetHSL((Math.random() - 0.5) * 0.04, (Math.random() - 0.5) * 0.1, (Math.random() - 0.5) * 0.3);
+}
 
 function placeholder(color: number): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -100,16 +107,21 @@ export class CompetitionScene {
   private teams: THREE.Group[] = [];
   private stacks: THREE.InstancedMesh[] = [];
   private physics: CubePhysics[] = [];
+  private cubeSpawnTimes = new WeakMap<CubePhysics['bodies'][number], number>();
+  private cubeColors = new WeakMap<CubePhysics['bodies'][number], THREE.Color>();
   private sound: CubeSound | null = null;
   private currentScores: [number, number] = [0, 0];
+  private shownScores: [number, number] = [-1, -1];
   private cubeTransform = new THREE.Object3D();
-  private rings: THREE.Mesh[] = [];
+  private platforms: THREE.Mesh[] = [];
+  private rims: THREE.LineSegments[] = [];
   private sparks: THREE.Mesh[][] = [[], []];
   private banner: Label;
   private bannerGroup = new THREE.Group();
   private celebration: THREE.Mesh[] = [];
   private frameWidth = 4.5;
   private frameHeight = 16;
+  private frameTop = 8;
 
   constructor(scene: THREE.Scene, engine: AnimationEngine, target: number) {
     const boxGeometry = new RoundedBoxGeometry(CUBE_SIZE, CUBE_SIZE, CUBE_SIZE, 3, 0.035);
@@ -133,31 +145,35 @@ export class CompetitionScene {
       const voteLabel = new Label(team, -7.05, 0.24, 2.5);
       voteLabel.set('VOTOS');
 
-      const material = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.12, metalness: 0.35, roughness: 0.35 });
-      const stack = new THREE.InstancedMesh(boxGeometry, material, cubeCountForVotes(target));
+      const material = new THREE.MeshPhysicalMaterial({
+        color, emissive: color, emissiveIntensity: 0.12, metalness: 0.35, roughness: 0.35, clearcoat: 0.6, clearcoatRoughness: 0.15,
+      });
+      const cubeMaterial = new THREE.MeshPhysicalMaterial({
+        color: 0xffffff, emissive: color, emissiveIntensity: 0.08, metalness: 0, roughness: 0.18,
+        clearcoat: 1, clearcoatRoughness: 0.04, iridescence: 0.25, iridescenceIOR: 1.3, specularIntensity: 1,
+      });
+      const stack = new THREE.InstancedMesh(boxGeometry, cubeMaterial, cubeCountForVotes(target));
       stack.count = 0;
       stack.frustumCulled = false;
-      stack.position.set(0, 0.2, 2);
-      stack.rotation.y = 0.45;
       stack.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       team.add(stack);
       this.stacks.push(stack);
 
+      // Unit-sized boxes; resize() scales them to the photo width and the pile depth.
       const platform = new THREE.Mesh(
-        new THREE.CylinderGeometry(PLATFORM_RADIUS, PLATFORM_RADIUS + 0.13, 0.16, 48),
+        new THREE.BoxGeometry(1, 0.16, 1),
         new THREE.MeshStandardMaterial({ color: 0x1a2941, emissive: color, emissiveIntensity: 0.22, metalness: 0.7, roughness: 0.3 }),
       );
       platform.position.set(0, -4.02, 0);
-      platform.rotation.x = 0.25;
       team.add(platform);
-      const ring = new THREE.Mesh(
-        new THREE.TorusGeometry(PLATFORM_RADIUS - 0.03, 0.035, 8, 64),
-        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9 }),
+      this.platforms.push(platform);
+      const rim = new THREE.LineSegments(
+        new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 0.16, 1)),
+        new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.9 }),
       );
-      ring.position.set(0, -3.96, 0.14);
-      ring.rotation.x = Math.PI / 2 - 0.25;
-      team.add(ring);
-      this.rings.push(ring);
+      rim.position.set(0, -4.02, 0);
+      team.add(rim);
+      this.rims.push(rim);
 
       for (let i = 0; i < 8; i++) {
         const spark = new THREE.Mesh(sparkGeometry, material);
@@ -181,18 +197,35 @@ export class CompetitionScene {
           const physics = this.physics[i];
           if (physics) {
             physics.update(dt);
+            // The counter shows only cubes that have been dropped, so it stops with the pile.
+            const landed = Math.max(0, this.currentScores[i] - physics.remaining);
+            if (landed !== this.shownScores[i]) {
+              this.shownScores[i] = landed;
+              this.scores[i].set(String(landed));
+            }
             physics.bodies.forEach((body, index) => {
               const position = body.translation();
               const rotation = body.rotation();
+              let spawnedAt = this.cubeSpawnTimes.get(body);
+              if (spawnedAt === undefined) {
+                spawnedAt = time;
+                this.cubeSpawnTimes.set(body, spawnedAt);
+                this.cubeColors.set(body, cubeShade(COLORS[i]));
+              }
+              this.stacks[i].setColorAt(index, this.cubeColors.get(body)!);
+              const grow = cubePop(Math.min(1, (time - spawnedAt) / CUBE_POP_DURATION));
               this.cubeTransform.position.set(position.x, position.y, position.z);
               this.cubeTransform.quaternion.set(rotation.x, rotation.y, rotation.z, rotation.w);
+              this.cubeTransform.scale.setScalar(Math.max(grow, 0.001));
               this.cubeTransform.updateMatrix();
               this.stacks[i].setMatrixAt(index, this.cubeTransform.matrix);
             });
             this.stacks[i].count = physics.bodies.length;
-            if (physics.bodies.length) this.stacks[i].instanceMatrix.needsUpdate = true;
+            if (physics.bodies.length) {
+              this.stacks[i].instanceMatrix.needsUpdate = true;
+              if (this.stacks[i].instanceColor) this.stacks[i].instanceColor!.needsUpdate = true;
+            }
           }
-          this.rings[i].rotation.z = time * 0.3 * (i === 0 ? 1 : -1);
           this.sparks[i].forEach((spark, j) => {
             const angle = time * (0.55 + j * 0.025) + j * Math.PI / 4;
             spark.position.set(Math.cos(angle) * 1.4, -2.35 + Math.sin(angle) * 1.3, 0.5);
@@ -204,7 +237,16 @@ export class CompetitionScene {
     });
     try {
       this.sound = new CubeSound();
-      const resumeAudio = () => this.sound?.resume();
+      const hint = document.createElement('div');
+      hint.textContent = 'Haz clic para activar el sonido';
+      hint.style.cssText = 'position:fixed;bottom:24px;left:50%;transform:translateX(-50%);padding:10px 18px;background:rgba(0,0,0,0.7);color:#ffdf8b;font:600 16px sans-serif;border-radius:8px;pointer-events:none;z-index:10;';
+      const hideHint = () => hint.remove();
+      if (this.sound.isRunning()) {
+        hint.remove();
+      } else {
+        document.body.appendChild(hint);
+      }
+      const resumeAudio = () => this.sound?.resume(hideHint);
       window.addEventListener('pointerdown', resumeAudio);
       window.addEventListener('keydown', resumeAudio);
     } catch (error: unknown) {
@@ -213,7 +255,8 @@ export class CompetitionScene {
     }
     import('@dimforge/rapier3d-compat').then(async (rapier) => {
       await rapier.init();
-      this.physics = [0, 1].map((side) => new CubePhysics(rapier, Math.random, () => this.sound?.play(side)));
+      const bounds = { width: this.frameWidth, depth: PILE_DEPTH, top: this.frameTop };
+      this.physics = [0, 1].map((side) => new CubePhysics(rapier, bounds, Math.random, () => this.sound?.play(side)));
       this.currentScores.forEach((score, i) => this.physics[i].setVotes(score));
     }).catch((error: unknown) => {
       console.error('No se pudo iniciar la física de la competencia:', error);
@@ -226,6 +269,10 @@ export class CompetitionScene {
     const height = camera.top - camera.bottom;
     this.frameWidth = width / 2;
     this.frameHeight = height;
+    this.frameTop = camera.top;
+    this.physics.forEach((physics) => physics.setSpawnTop(camera.top));
+    this.platforms.forEach((platform) => platform.scale.set(this.frameWidth, 1, PILE_DEPTH));
+    this.rims.forEach((rim) => rim.scale.set(this.frameWidth + 0.02, 1, PILE_DEPTH + 0.02));
     this.portraits.forEach((photo, index) => {
       photo.position.x = (index === 0 ? -1 : 1) * width / 4;
       photo.scale.set(this.frameWidth + 0.002, height + 0.002, 1);
@@ -254,7 +301,6 @@ export class CompetitionScene {
     this.currentScores = [...scores];
     for (let i = 0; i < 2; i++) {
       this.names[i].set(names[i].toUpperCase());
-      this.scores[i].set(String(scores[i]));
       this.physics[i]?.setVotes(scores[i]);
     }
   }

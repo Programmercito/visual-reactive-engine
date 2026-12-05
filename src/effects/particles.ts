@@ -90,6 +90,8 @@ export class ParticleEffect {
 
   update(dt: number): boolean {
     const positions = this.geometry.attributes.position.array as Float32Array;
+    // Drag per frame at 60 fps, scaled by dt so the burst looks the same at any framerate.
+    const drag = Math.pow(0.98, dt * 60);
     for (let i = 0; i < this.velocities.length; i++) {
       const v = this.velocities[i];
       positions[i * 3] += v.x * dt;
@@ -105,8 +107,8 @@ export class ParticleEffect {
       }
       positions[i * 3 + 2] += v.z * dt;
       v.y -= 1.5 * this.gravityScale * dt; // gravity
-      v.x *= 0.98;
-      v.z *= 0.98;
+      v.x *= drag;
+      v.z *= drag;
     }
     this.geometry.attributes.position.needsUpdate = true;
     return this.alive;

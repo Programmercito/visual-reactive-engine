@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import gsap from 'gsap';
 import { createScene } from './core/scene';
 import { createCamera, updateCameraOnResize } from './core/camera';
@@ -41,7 +42,7 @@ const speechToggle = document.getElementById('speech-toggle') as HTMLButtonEleme
 const competitors: [string, string] = [import.meta.env.VITE_COMPETITOR_1 ?? 'Messi', import.meta.env.VITE_COMPETITOR_2 ?? 'CR7'];
 const competition = appMode === 'competition' ? new Competition({
   names: competitors,
-  target: Number(import.meta.env.VITE_COMPETITION_TARGET ?? 2000),
+  target: Number(import.meta.env.VITE_COMPETITION_TARGET ?? 5000),
 }, scene, engine, [
   portraitForCompetitor(competitors[0], import.meta.env.VITE_COMPETITOR_1_IMAGE),
   portraitForCompetitor(competitors[1], import.meta.env.VITE_COMPETITOR_2_IMAGE),
@@ -67,6 +68,13 @@ scene.add(ambient);
 const dirLight = new THREE.DirectionalLight(0xffffff, 1);
 dirLight.position.set(5, 10, 7);
 scene.add(dirLight);
+
+if (competition) {
+  // Studio reflections make the glossy competition cubes and platforms read as real materials.
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  pmrem.dispose();
+}
 
 // ---- Resize ----
 function onResize() {
@@ -125,8 +133,6 @@ if (params.has('demo')) {
     { type: 'text', text: '¡Hola TikTok!', duration: 5 },
     { type: 'gift', sender: '@ana', gift: 'Rosa', count: 334, duration: 5 },
     { type: 'particles', preset: 'gold-explosion', duration: 3 },
-    { type: 'spawn', asset: 'dragon', animation: 'fly', duration: 6 },
-    { type: 'show-image', image: 'gift.png', duration: 4 },
   ];
   let i = 0;
   const run = () => {

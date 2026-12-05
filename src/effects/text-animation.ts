@@ -738,6 +738,7 @@ export class TextEffect {
   }
 
   update(dt = 0): boolean {
+    this.giftObject?.update(dt);
     if (this.fireworksRepeating) {
       this.fireworksElapsed = Math.min(this.fireworksDuration, this.fireworksElapsed + dt);
       this.fireworkBurstTimer -= dt;

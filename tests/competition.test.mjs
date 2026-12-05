@@ -1,10 +1,12 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { Match, portraitCrop, portraitForCompetitor, validateConfig } from '../src/competition/match.ts';
+import { Match, portraitCrop, portraitForCompetitor, validateConfig, votesPerTick } from '../src/competition/match.ts';
 import Rapier from '@dimforge/rapier3d-compat';
 import { cubeCountForVotes } from '../src/competition/cube-layout.ts';
-import { CUBE_SIZE, CubePhysics } from '../src/competition/cube-physics.ts';
+import { CUBE_SIZE, CubePhysics, PILE_DEPTH } from '../src/competition/cube-physics.ts';
 import { CubeSound } from '../src/competition/cube-sound.ts';
+
+const BOUNDS = { width: 4.5, depth: PILE_DEPTH, top: 8 };
 
 test('cuenta nombres completos una vez por mensaje, sin distinguir mayúsculas ni tildes', () => {
   const match = new Match({ names: ['Messi', 'CR7'], target: 3 });
@@ -30,8 +32,22 @@ test('resuelve un empate y valida la configuración', () => {
   assert.ok(validateConfig({ names: [' ', 'B'], target: 1 }));
 });
 
-test('genera un cubo por cada diez votos completos', () => {
-  for (const [votes, cubes] of [[0, 0], [9, 0], [10, 1], [19, 1], [20, 2], [74, 7], [2000, 200], [10000, 1000]]) {
+test('una ráfaga de 5000 votos se libera a un ritmo legible, sin lotes gigantes', () => {
+  let queued = 5000;
+  let ticks = 0;
+  let largest = 0;
+  while (queued > 0) {
+    const batch = votesPerTick(queued);
+    largest = Math.max(largest, batch);
+    queued -= batch;
+    ticks++;
+  }
+  assert.ok(largest <= 4, `lote máximo ${largest}`);
+  assert.ok(ticks * 0.1 >= 100, `tardó solo ${ticks * 0.1}s`);
+});
+
+test('genera un cubo por cada voto', () => {
+  for (const [votes, cubes] of [[0, 0], [1, 1], [9, 9], [2000, 2000]]) {
     assert.equal(cubeCountForVotes(votes), cubes);
   }
 });
@@ -74,14 +90,10 @@ test('cada voto activa un sonido distinto al impacto con voces limitadas', () =>
 
 test('los cubos caen con gravedad sin reducir votos y se limpian al reiniciar', async () => {
   await Rapier.init();
-  const match = new Match({ names: ['Messi', 'CR7'], target: 2000 });
   let impacts = 0;
-  const physics = new CubePhysics(Rapier, () => 0.5, () => { impacts++; });
+  const physics = new CubePhysics(Rapier, BOUNDS, () => 0.5, () => { impacts++; });
   const advance = (frames) => { for (let i = 0; i < frames; i++) physics.update(1 / 60); };
-  for (let i = 0; i < 9; i++) physics.setVotes(match.vote('Messi').scores[0]);
-  advance(120);
-  assert.equal(physics.bodies.length, 0);
-  physics.setVotes(match.vote('Messi').scores[0]);
+  physics.setVotes(1);
   advance(1);
   const initialHeight = physics.bodies[0].translation().y;
   assert.equal(impacts, 0);
@@ -92,36 +104,39 @@ test('los cubos caen con gravedad sin reducir votos y se limpian al reiniciar', 
   physics.bodies[0].setTranslation({ x: 3, y: -3.5, z: 0 }, true);
   advance(120);
   assert.equal(physics.bodies.length, 0);
-  assert.equal(match.vote('nadie').scores[0], 10);
-  physics.setVotes(10);
-  advance(120);
-  assert.equal(physics.bodies.length, 0);
-  physics.setVotes(10000);
-  advance(1);
   physics.setVotes(0);
   advance(120);
   assert.equal(physics.bodies.length, 0);
-  physics.setVotes(10);
+  physics.setVotes(1);
   advance(120);
   assert.equal(physics.bodies.length, 1);
-  physics.setVotes(20);
+  physics.setVotes(2);
   advance(300);
   assert.equal(physics.bodies.length, 2);
-  assert.ok(Math.abs(physics.bodies[0].translation().y - physics.bodies[1].translation().y) > CUBE_SIZE * 0.85);
+  for (const body of physics.bodies) {
+    const { x, y, z } = body.translation();
+    assert.ok(y > -4, 'cubo cayó a través del suelo');
+    assert.ok(Math.abs(x) < BOUNDS.width / 2 && Math.abs(z) < BOUNDS.depth / 2, 'cubo fuera del plato');
+    assert.ok(Math.hypot(body.linvel().x, body.linvel().y, body.linvel().z) < 0.5, 'cubo sigue moviéndose');
+  }
   assert.equal(impacts, 3);
 });
 
-test('una ráfaga no genera cubos fuera de la zona visible y el reinicio vacía la cola', async () => {
+test('una ráfaga se apila dentro del plato sin derramarse y el reinicio vacía la cola', async () => {
   await Rapier.init();
-  const physics = new CubePhysics(Rapier, () => 0.5);
-  physics.setVotes(1999);
-  let maxHeight = -Infinity;
-  for (let i = 0; i < 1800; i++) {
-    physics.update(1 / 60);
-    for (const body of physics.bodies) maxHeight = Math.max(maxHeight, body.translation().y);
+  const physics = new CubePhysics(Rapier, BOUNDS, () => 0.5);
+  physics.setVotes(600);
+  for (let i = 0; i < 1800; i++) physics.update(1 / 60);
+  assert.ok(physics.bodies.length > 300);
+  let widest = 0;
+  for (const body of physics.bodies) {
+    const { x, y, z } = body.translation();
+    assert.ok(y > -4.65, `cubo cayó del plato (y=${y})`);
+    assert.ok(Math.abs(x) < BOUNDS.width / 2 + CUBE_SIZE, `cubo fuera del ancho (x=${x})`);
+    assert.ok(Math.abs(z) < BOUNDS.depth / 2 + CUBE_SIZE, `cubo fuera del fondo (z=${z})`);
+    widest = Math.max(widest, Math.abs(x));
   }
-  assert.ok(physics.bodies.length > 0);
-  assert.ok(maxHeight < 4);
+  assert.ok(widest > BOUNDS.width / 4, 'la pila no se reparte a lo ancho de la foto');
   physics.setVotes(0);
   for (let i = 0; i < 120; i++) physics.update(1 / 60);
   assert.equal(physics.bodies.length, 0);
@@ -135,8 +150,8 @@ test('la plataforma acumula 30 cubos y produce un impacto por cubo', async () =>
     return seed / 4294967296;
   };
   let impacts = 0;
-  const physics = new CubePhysics(Rapier, random, () => { impacts++; });
-  physics.setVotes(300);
+  const physics = new CubePhysics(Rapier, BOUNDS, random, () => { impacts++; });
+  physics.setVotes(30);
   for (let i = 0; i < 2400; i++) physics.update(1 / 60);
   assert.equal(physics.bodies.length, 30);
   assert.equal(impacts, 30);

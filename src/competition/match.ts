@@ -34,8 +34,8 @@ export function validateConfig(config: MatchConfig): string | null {
   const names = config.names.map((name) => normalize(name.trim()));
   if (names.some((name) => !name || name.length > 40)) return 'Cada competidor debe tener entre 1 y 40 caracteres.';
   if (names[0] === names[1]) return 'Los competidores deben tener nombres distintos.';
-  if (!Number.isInteger(config.target) || config.target < 1 || config.target > 10000) {
-    return 'La meta debe ser un número entero entre 1 y 10000.';
+  if (!Number.isInteger(config.target) || config.target < 1 || config.target > 100000) {
+    return 'La meta debe ser un número entero entre 1 y 100000.';
   }
   return null;
 }
@@ -43,6 +43,14 @@ export function validateConfig(config: MatchConfig): string | null {
 function containsName(text: string, name: string): boolean {
   const escaped = normalize(name.trim()).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   return new RegExp(`(?<![\\p{L}\\p{N}_])${escaped}(?![\\p{L}\\p{N}_])`, 'u').test(normalize(text));
+}
+
+const MIN_VOTES_PER_TICK = 1;
+const MAX_VOTES_PER_TICK = 4;
+
+// Keeps the race readable: a burst is queued and released at a steady, human-visible pace.
+export function votesPerTick(queued: number): number {
+  return Math.min(queued, MAX_VOTES_PER_TICK, Math.max(MIN_VOTES_PER_TICK, Math.ceil(queued / 10)));
 }
 
 export class Match {
