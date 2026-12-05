@@ -64,12 +64,16 @@ export class Match {
   }
 
   vote(text: string, count = 1): MatchResult {
-    const matched: [boolean, boolean] = [
+    const matched = this.matchText(text);
+    const untilWinner = Math.min(...matched.map((hit, index) => (hit ? this.config.target - this.scores[index] : Infinity)));
+    return this.addVotes(matched, Math.min(count, untilWinner));
+  }
+
+  matchText(text: string): [boolean, boolean] {
+    return [
       containsName(text, this.config.names[0]),
       containsName(text, this.config.names[1]),
     ];
-    const untilWinner = Math.min(...matched.map((hit, index) => (hit ? this.config.target - this.scores[index] : Infinity)));
-    return this.addVotes(matched, Math.min(count, untilWinner));
   }
 
   voteGift(count: number): MatchResult {
@@ -78,8 +82,12 @@ export class Match {
   }
 
   private addVotes(matched: [boolean, boolean], count: number): MatchResult {
-    if (matched[0]) this.scores[0] += count;
-    if (matched[1]) this.scores[1] += count;
+    return this.voteCounts([matched[0] ? count : 0, matched[1] ? count : 0], matched);
+  }
+
+  voteCounts(counts: [number, number], matched: [boolean, boolean] = [counts[0] > 0, counts[1] > 0]): MatchResult {
+    this.scores[0] = Math.min(this.config.target, this.scores[0] + counts[0]);
+    this.scores[1] = Math.min(this.config.target, this.scores[1] + counts[1]);
     const scores: [number, number] = [...this.scores];
     const reached = scores.map((score) => score >= this.config.target);
     const winner = reached[0] && reached[1] ? 'tie' : reached[0] ? 0 : reached[1] ? 1 : null;

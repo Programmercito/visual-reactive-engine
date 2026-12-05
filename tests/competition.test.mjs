@@ -75,14 +75,14 @@ test('los votos de regalo se suman a ambos y respetan la victoria y el empate', 
   assert.deepEqual(match.voteGift(5), { matched: [true, true], scores: [5, 4], winner: 0 });
 });
 
-test('la cola procesa regalos y mensajes en orden sin perder votos', async () => {
+test('las colas procesan regalos y mensajes sin perder votos', async () => {
   const server = await createServer({ configFile: false, server: { middlewareMode: true }, appType: 'custom' });
   try {
     const { Competition } = await server.ssrLoadModule('/src/competition/competition.ts');
     let scores = [0, 0];
     const competition = Object.assign(Object.create(Competition.prototype), {
       match: new Match({ names: ['Messi', 'CR7'], target: 100 }),
-      queue: [],
+      queue: [0, 0],
       frozen: false,
       tally: { current: () => [0, 0] },
       visual: {
@@ -97,9 +97,90 @@ test('la cola procesa regalos y mensajes en orden sin perder votos', async () =>
     competition.voteGift(20);
     competition.vote('Messi');
     competition.drain();
-    assert.deepEqual(scores, [3, 3]);
-    while (competition.queue.length) competition.drain();
+    assert.deepEqual(scores, [3, 2]);
+    while (competition.queue.some(Boolean)) competition.drain();
     assert.deepEqual(scores, [21, 20]);
+  } finally {
+    await server.close();
+  }
+});
+
+test('las ráfagas de cada competidor avanzan en paralelo y los regalos suman a ambos', async () => {
+  const server = await createServer({ configFile: false, server: { middlewareMode: true }, appType: 'custom' });
+  try {
+    const { Competition } = await server.ssrLoadModule('/src/competition/competition.ts');
+    let scores = [0, 0];
+    const competition = Object.assign(Object.create(Competition.prototype), {
+      match: new Match({ names: ['Messi', 'CR7'], target: 10000 }),
+      queue: [0, 0],
+      frozen: false,
+      tally: { current: () => [0, 0] },
+      visual: {
+        render(_names, current) { scores = current; },
+        renderWins() {}, playVote() {}, animateVote() {},
+      },
+    });
+
+    competition.vote('Messi', 5000);
+    competition.drain();
+    assert.deepEqual(scores, [10, 0]);
+    competition.vote('CR7', 4000);
+    competition.vote('sin nombres', 100);
+    competition.voteGift(3);
+    competition.drain();
+    assert.deepEqual(scores, [20, 10]);
+    while (competition.queue.some(Boolean)) competition.drain();
+    assert.deepEqual(scores, [5003, 4003]);
+  } finally {
+    await server.close();
+  }
+});
+
+test('si ambos alcanzan la meta en la misma tanda se anuncia empate', async () => {
+  const server = await createServer({ configFile: false, server: { middlewareMode: true }, appType: 'custom' });
+  try {
+    const { Competition } = await server.ssrLoadModule('/src/competition/competition.ts');
+    const competition = Object.assign(Object.create(Competition.prototype), {
+      match: new Match({ names: ['Messi', 'CR7'], target: 10 }),
+      queue: [0, 0],
+      frozen: false,
+      pendingWinner: null,
+      tally: { current: () => [0, 0] },
+      visual: { render() {}, renderWins() {}, playVote() {}, animateVote() {} },
+    });
+    competition.vote('Messi CR7', 10);
+    while (!competition.frozen) competition.drain();
+    assert.equal(competition.pendingWinner.winner, 'tie');
+    assert.deepEqual(competition.pendingWinner.scores, [10, 10]);
+    assert.deepEqual(competition.queue, [0, 0]);
+    competition.vote('CR7', 10);
+    assert.deepEqual(competition.queue, [0, 0]);
+  } finally {
+    await server.close();
+  }
+});
+
+test('una cola pendiente del rival se descarta al terminar la ronda', async () => {
+  const server = await createServer({ configFile: false, server: { middlewareMode: true }, appType: 'custom' });
+  try {
+    const { Competition } = await server.ssrLoadModule('/src/competition/competition.ts');
+    let scores = [0, 0];
+    const competition = Object.assign(Object.create(Competition.prototype), {
+      match: new Match({ names: ['Messi', 'CR7'], target: 5000 }),
+      queue: [0, 0],
+      frozen: false,
+      pendingWinner: null,
+      tally: { current: () => [0, 0] },
+      visual: { render(_names, current) { scores = current; }, renderWins() {}, playVote() {}, animateVote() {} },
+    });
+    competition.vote('Messi', 5000);
+    while (scores[0] < 4900) competition.drain();
+    competition.vote('CR7', 4000);
+    while (!competition.frozen) competition.drain();
+    assert.equal(competition.pendingWinner.winner, 0);
+    assert.equal(competition.pendingWinner.scores[0], 5000);
+    assert.ok(competition.pendingWinner.scores[1] > 0 && competition.pendingWinner.scores[1] < 4000);
+    assert.deepEqual(competition.queue, [0, 0]);
   } finally {
     await server.close();
   }
@@ -127,7 +208,7 @@ test('un mensaje con repeticiones se libera igual que esos mismos mensajes envia
       const frames = [];
       const competition = Object.assign(Object.create(Competition.prototype), {
         match: new Match({ names: ['Messi', 'CR7'], target: 1000 }),
-        queue: [],
+        queue: [0, 0],
         frozen: false,
         tally: { current: () => [0, 0] },
         visual: {
@@ -138,7 +219,7 @@ test('un mensaje con repeticiones se libera igual que esos mismos mensajes envia
         },
       });
       send(competition);
-      while (competition.queue.length) competition.drain();
+      while (competition.queue.some(Boolean)) competition.drain();
       return frames;
     };
     const batched = run((c) => c.vote('Messi', 400));
@@ -179,7 +260,7 @@ test('suma una victoria al ganador pero no en un empate', async () => {
     const recorded = [];
     const competition = Object.assign(Object.create(Competition.prototype), {
       match: new Match({ names: ['Messi', 'CR7'], target: 1 }),
-      queue: [],
+      queue: [0, 0],
       frozen: false,
       winnerTimer: 0,
       tally: { current: () => [0, 0], record: (winner) => { recorded.push(winner); return [1, 0]; } },
@@ -212,7 +293,7 @@ test('CR7 gana con 5000 propios, no con 2500 cada uno, y espera a los marcadores
     const recorded = [];
     const competition = Object.assign(Object.create(Competition.prototype), {
       match: new Match({ names: ['Messi', 'CR7'], target: 5000 }),
-      queue: [],
+      queue: [0, 0],
       frozen: false,
       pendingWinner: null,
       winnerTimer: 0,
@@ -225,11 +306,11 @@ test('CR7 gana con 5000 propios, no con 2500 cada uno, y espera a los marcadores
       },
     });
     competition.voteGift(2500);
-    while (competition.queue.length) competition.drain();
+    while (competition.queue.some(Boolean)) competition.drain();
     assert.deepEqual(scores, [2500, 2500]);
     assert.equal(competition.frozen, false);
     for (let i = 0; i < 2499; i++) competition.vote('CR7');
-    while (competition.queue.length) competition.drain();
+    while (competition.queue.some(Boolean)) competition.drain();
     assert.deepEqual(scores, [2500, 4999]);
     assert.equal(competition.frozen, false);
     competition.vote('CR7');

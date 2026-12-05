@@ -5,7 +5,6 @@ import { CompetitionScene, loadPortrait } from './competition-scene';
 import { WinTally } from './win-tally';
 
 const TICK_MS = 100;
-type QueuedVote = { type: 'text'; text: string; remaining: number } | { type: 'gift'; remaining: number };
 
 export class Competition {
   private match: Match;
@@ -14,7 +13,7 @@ export class Competition {
   private winnerTimer = 0;
   private frozen = false;
   private pendingWinner: MatchResult | null = null;
-  private queue: QueuedVote[] = [];
+  private queue: [number, number] = [0, 0];
 
   constructor(config: MatchConfig, scene: THREE.Scene, engine: AnimationEngine, photoUrls: [string, string]) {
     this.match = new Match(config);
@@ -47,12 +46,16 @@ export class Competition {
 
   vote(text: string, repetitions = 1): void {
     if (this.frozen) return;
-    this.queue.push({ type: 'text', text, remaining: repetitions });
+    const matched = this.match.matchText(text);
+    matched.forEach((hit, index) => {
+      if (hit) this.queue[index] = Math.min(this.match.config.target, this.queue[index] + repetitions);
+    });
   }
 
   voteGift(count: number): void {
     if (this.frozen || count === 0) return;
-    this.queue.push({ type: 'gift', remaining: count });
+    this.queue[0] = Math.min(this.match.config.target, this.queue[0] + count);
+    this.queue[1] = Math.min(this.match.config.target, this.queue[1] + count);
   }
 
   private drain(): void {
@@ -65,34 +68,20 @@ export class Competition {
       }
       return;
     }
-    if (!this.queue.length) return;
-    const queued = this.queue.reduce((total, entry) => Math.min(100, total + entry.remaining), 0);
-    let budget = votesPerTick(queued);
-    const matched: [boolean, boolean] = [false, false];
-    let result: MatchResult | null = null;
-    while (budget > 0 && this.queue.length) {
-      const entry = this.queue[0];
-      const count = Math.min(entry.remaining, budget);
-      entry.remaining -= count;
-      if (entry.remaining === 0) this.queue.shift();
-      const step = entry.type === 'text'
-        ? this.match.vote(entry.text, count)
-        : this.match.voteGift(count);
-      budget -= count;
-      step.matched.forEach((hit, index) => { matched[index] ||= hit; });
-      result = step;
-      if (step.winner !== null) break;
-    }
-    if (!result || !matched.some(Boolean)) return;
+    if (!this.queue.some(Boolean)) return;
+    const counts: [number, number] = [votesPerTick(this.queue[0]), votesPerTick(this.queue[1])];
+    this.queue[0] -= counts[0];
+    this.queue[1] -= counts[1];
+    const result = this.match.voteCounts(counts);
 
     this.visual.render(this.match.config.names, result.scores);
-    matched.forEach((hit, index) => {
+    result.matched.forEach((hit, index) => {
       if (!hit) return;
       this.visual.playVote(index);
-      if (result!.winner === null) this.visual.animateVote(index);
+      if (result.winner === null) this.visual.animateVote(index);
     });
     if (result.winner !== null) {
-      this.queue.length = 0;
+      this.queue = [0, 0];
       this.frozen = true;
       this.pendingWinner = result;
     }
