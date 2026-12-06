@@ -79,8 +79,8 @@ class Label {
   private value = '';
   private rendered: string | null = null;
 
-  constructor(parent: THREE.Object3D, y: number, private size: number, private width: number, color = 0xffffff) {
-    this.group.position.set(0, y, 0.6);
+  constructor(parent: THREE.Object3D, y: number, private size: number, private width: number, color = 0xffffff, x = 0) {
+    this.group.position.set(x, y, 0.6);
     this.mesh.position.z = 0.12;
     this.mesh.material.color.setHex(color);
     const outlineMaterial = new THREE.MeshBasicMaterial({ color: 0x101020 });
@@ -174,7 +174,7 @@ export class CompetitionScene {
       scene.add(team);
       this.teams.push(team);
       this.names.push(new Label(team, -5.05, 0.55, 3.8));
-      this.scores.push(new Label(team, -6.15, 1.35, 3.5, color));
+      this.scores.push(new Label(team, -6.15, 1.1, 3.5, color, side === 0 ? 0.5 : 0));
       const voteLabel = new Label(team, -7.05, 0.24, 2.5);
       voteLabel.set('VOTOS');
       this.wins.push(new Label(team, -7.52, 0.22, 3.8, 0xffdf8b));
