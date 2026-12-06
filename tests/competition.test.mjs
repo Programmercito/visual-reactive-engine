@@ -8,8 +8,105 @@ import { cubeCountForVotes } from '../src/competition/cube-layout.ts';
 import { CUBE_SIZE, CubePhysics, PILE_DEPTH } from '../src/competition/cube-physics.ts';
 import { CubeSound } from '../src/competition/cube-sound.ts';
 import { WinTally } from '../src/competition/win-tally.ts';
+import * as THREE from 'three';
 
 const BOUNDS = { width: 4.5, depth: PILE_DEPTH, top: 8 };
+
+test('la explosión cubre y destruye solo al rival, y restaura la escena al reiniciar', async () => {
+  const server = await createServer({ configFile: false, server: { middlewareMode: true }, appType: 'custom' });
+  try {
+    const { Bombardment } = await server.ssrLoadModule('/src/competition/bombardment.ts');
+    const scene = new THREE.Scene();
+    const portraits = [0, 1].map(() => new THREE.Mesh(new THREE.PlaneGeometry(), new THREE.MeshBasicMaterial()));
+    portraits[0].position.x = -2.25;
+    portraits[1].position.x = 2.25;
+    const stacks = [0, 1].map(() => new THREE.InstancedMesh(new THREE.PlaneGeometry(), new THREE.MeshBasicMaterial(), 5));
+    const effects = [];
+    let sounds = 0;
+    const bombs = new Bombardment(scene, portraits, stacks, [new THREE.Texture(), new THREE.Texture()], { add: (effect) => effects.push(effect) }, () => sounds++);
+    bombs.resize(4.5, 16);
+    bombs.explode(1);
+    assert.ok(bombs.cover);
+    assert.equal(portraits[1].visible, true);
+    assert.equal(sounds, 0);
+    bombs.delayedExplosion.progress(1);
+    assert.equal(sounds, 1);
+    assert.equal(portraits[1].visible, false);
+    assert.equal(portraits[0].visible, true);
+    assert.equal(stacks[0].visible, false);
+    assert.equal(stacks[1].visible, true);
+    assert.equal(bombs.fragments.length, 90);
+    assert.equal(effects.length, 1);
+    assert.ok(bombs.blast);
+    bombs.reset();
+    assert.equal(portraits[1].visible, true);
+    assert.equal(bombs.fragments.length, 0);
+    assert.equal(bombs.blast, null);
+    assert.equal(effects[0].update(0.1), false);
+    assert.equal(stacks[0].visible, true);
+    bombs.explode(0);
+    bombs.reset();
+    assert.equal(bombs.cover, null);
+    assert.equal(bombs.delayedExplosion, null);
+    assert.equal(sounds, 1);
+  } finally {
+    await server.close();
+  }
+});
+
+test('solo la variante de bombas destruye la foto del perdedor y nunca en un empate', async () => {
+  const server = await createServer({ configFile: false, server: { middlewareMode: true }, appType: 'custom' });
+  const originalWindow = globalThis.window;
+  globalThis.window = { setTimeout: () => 1 };
+  try {
+    const { Competition } = await server.ssrLoadModule('/src/competition/competition.ts');
+    const exploded = [];
+    const competition = Object.assign(Object.create(Competition.prototype), {
+      match: new Match({ names: ['A', 'B'], target: 1 }),
+      bombs: true, winnerTimer: 0,
+      tally: { record: () => [1, 0] },
+      visual: { announce() {}, explodeLoser: (loser) => exploded.push(loser), renderWins() {}, playVictory() {} },
+    });
+    competition.celebrate(0);
+    competition.celebrate(1);
+    competition.celebrate('tie');
+    competition.bombs = false;
+    competition.celebrate(0);
+    assert.deepEqual(exploded, [1, 0]);
+  } finally {
+    globalThis.window = originalWindow;
+    await server.close();
+  }
+});
+
+test('el sonido de explosión reproduce ruido filtrado y un golpe grave', () => {
+  const starts = [];
+  const stops = [];
+  const ramps = [];
+  const parameter = () => ({
+    setValueAtTime(value, time) { ramps.push(['set', value, time]); },
+    exponentialRampToValueAtTime(value, time) { ramps.push(['ramp', value, time]); },
+  });
+  const node = () => ({ connect() {}, disconnect() {} });
+  const context = {
+    state: 'running', currentTime: 5, sampleRate: 100, destination: {},
+    createBuffer(_channels, length) {
+      const samples = new Float32Array(length);
+      return { getChannelData: () => samples };
+    },
+    createBufferSource() { return { ...node(), start: (time) => starts.push(time), stop: (time) => stops.push(time) }; },
+    createBiquadFilter() { return { ...node(), frequency: parameter() }; },
+    createGain() { return { ...node(), gain: parameter() }; },
+    createOscillator() {
+      return { ...node(), frequency: parameter(), start: (time) => starts.push(time), stop: (time) => stops.push(time) };
+    },
+  };
+  new CubeSound(context).playExplosion();
+  assert.deepEqual(starts, [5, 5]);
+  assert.deepEqual(stops, [6.2, 5.8]);
+  assert.ok(ramps.some(([kind, value]) => kind === 'ramp' && value === 35));
+  assert.ok(ramps.some(([kind, value]) => kind === 'ramp' && value === 120));
+});
 
 test('cuenta nombres completos una vez por mensaje, sin distinguir mayúsculas ni tildes', () => {
   const match = new Match({ names: ['Messi', 'CR7'], target: 3 });
@@ -194,6 +291,8 @@ test('normaliza las repeticiones y nunca suma más allá de la meta', () => {
   events.process({ action: 'text', text: 'Messi' });
   events.process({ action: 'text', text: 'Messi', repetitions: 0 });
   assert.deepEqual(received.map((action) => action.repetitions), [25, 1, 1]);
+  events.process({ action: 'text', text: 'Messi', simulated: true });
+  assert.deepEqual(received.map((action) => action.simulated), [false, false, false, true]);
 
   const match = new Match({ names: ['Messi', 'CR7'], target: 10 });
   assert.deepEqual(match.vote('Messi CR7', 4).scores, [4, 4]);
@@ -232,6 +331,28 @@ test('un mensaje con repeticiones se libera igual que esos mismos mensajes envia
   }
 });
 
+
+test('un voto real descarta los votos simulados pendientes y estos no avanzan mientras haya votos reales', async () => {
+  const server = await createServer({ configFile: false, server: { middlewareMode: true }, appType: 'custom' });
+  try {
+    const { Competition } = await server.ssrLoadModule('/src/competition/competition.ts');
+    const frames = [];
+    const competition = Object.assign(Object.create(Competition.prototype), {
+      match: new Match({ names: ['Lucifer', 'Jesus'], target: 1000 }),
+      queue: [0, 0],
+      simulatedQueue: [0, 0],
+      frozen: false,
+      tally: { current: () => [0, 0] },
+      visual: { render(_names, current) { frames.push([...current]); }, renderWins() {}, playVote() {}, animateVote() {} },
+    });
+    competition.vote('Lucifer', 50, true);
+    competition.vote('Jesus', 3);
+    while (competition.queue.some(Boolean) || competition.simulatedQueue.some(Boolean)) competition.drain();
+    assert.deepEqual(frames.at(-1), [0, 3]);
+  } finally {
+    await server.close();
+  }
+});
 
 test('guarda las victorias del día por competidor y las reinicia al cambiar de día', () => {
   const values = new Map();

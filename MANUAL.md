@@ -35,6 +35,8 @@ Levanta un servidor WebSocket + HTTP en `ws://localhost:8787` / `http://localhos
 
 Abre `http://localhost:5173/?mode=competition` para iniciar una batalla de menciones, o `?mode=classic` para usar los regalos y mensajes habituales. El parámetro de la URL tiene prioridad sobre `.env`. Añade `&demo` para simular votos.
 
+Para jugar con bombas, usa `?mode=competition_bombs` o `VITE_APP_MODE=competition_bombs`. Cada voto deja caer una bomba sobre la base del rival; las bombas usan la misma física y tamaño que los cubos. Al ganar, la foto cubierta explota en pedazos con destello, chispas y sonido. Un empate no destruye ninguna foto. Se mantienen los mismos votos, regalos, meta, sonidos de votos, victorias y reinicio que en `competition`.
+
 Son modos independientes: la competencia cuenta menciones y el modo clásico conserva las animaciones de mensajes y regalos. Ambos mantienen el borde; en competencia se ajusta a los bordes de la pantalla.
 
 Para elegir los valores iniciales, copia `.env.example` a `.env` y ajusta:
@@ -43,7 +45,7 @@ Para elegir los valores iniciales, copia `.env.example` a `.env` y ajusta:
 VITE_APP_MODE=competition
 VITE_COMPETITOR_1=Lucifer
 VITE_COMPETITOR_2=Jesus
-VITE_COMPETITION_TARGET=2000
+VITE_COMPETITION_TARGET=5000
 VITE_COMPETITOR_1_IMAGE=/assets/images/lucifer.jpg
 VITE_COMPETITOR_2_IMAGE=/assets/images/jesus.webp
 ```
@@ -62,7 +64,7 @@ Los antiguos archivos de ejemplo de Messi y CR7 se conservan en `public/assets/i
 
 Las fotos llenan cada mitad de la pantalla y se recortan para cubrirla; los textos y los bloques se renderizan sobre ellas en 3D. El lienzo sigue siendo transparente fuera de las imágenes o donde estas tengan transparencia. Por cada voto cae un cubo sobre la base; los cubos chocan y pueden caerse sin afectar al marcador. Si llegan muchos votos juntos, los cubos aparecen progresivamente. La victoria se celebra cuando los marcadores visibles terminan de alcanzar los votos recibidos; después comienza una nueva ronda.
 Para mantener la fluidez con muchos votos, los cubos acumulados dejan de simularse individualmente y permanecen visibles; los nuevos cubos siguen chocando con la pila.
-Al iniciar una ronda, las bases están vacías: el primer cubo aparece al llegar a diez votos.
+Al iniciar una ronda, las bases están vacías: el primer cubo aparece al llegar el primer voto.
 
 Cada voto produce un sonido breve; además, cada cubo produce otro sonido al chocar por primera vez. Si el navegador bloquea la reproducción automática, haz clic en la página o interactúa con la fuente de navegador en OBS para habilitar el audio. Ajusta su volumen en el mezclador de OBS.
 

@@ -8,6 +8,7 @@ import { portraitCrop } from './match';
 import { cubeCountForVotes } from './cube-layout';
 import { CUBE_SIZE, PILE_DEPTH, CubePhysics } from './cube-physics';
 import { CubeSound } from './cube-sound';
+import { Bombardment, bombTexture } from './bombardment';
 
 const COLORS = [0x30cfff, 0xff5a87] as const;
 const CUBE_POP_DURATION = 0.5;
@@ -155,11 +156,13 @@ export class CompetitionScene {
   private frameWidth = 4.5;
   private frameHeight = 16;
   private frameTop = 8;
+  private bombardment: Bombardment | null = null;
 
-  constructor(scene: THREE.Scene, engine: AnimationEngine, target: number) {
+  constructor(scene: THREE.Scene, engine: AnimationEngine, target: number, bombs = false) {
     const tileGeometry = new THREE.PlaneGeometry(CUBE_SIZE, CUBE_SIZE);
     const tileTexture = cubeTexture();
     const photoGeometry = new THREE.PlaneGeometry(1, 1);
+    const bombTextures: THREE.Texture[] = [];
 
     for (let side = 0; side < 2; side++) {
       const color = COLORS[side];
@@ -179,12 +182,13 @@ export class CompetitionScene {
       voteLabel.set('VOTOS');
       this.wins.push(new Label(team, -7.52, 0.22, 3.8, 0xffdf8b));
 
-      const cubeMaterial = new THREE.MeshBasicMaterial({ map: tileTexture, alphaTest: 0.5 });
+      const texture = bombs ? bombTexture(side) : tileTexture;
+      if (bombs) bombTextures.push(texture);
+      const cubeMaterial = new THREE.MeshBasicMaterial({ map: texture, alphaTest: 0.5 });
       const stack = new THREE.InstancedMesh(tileGeometry, cubeMaterial, cubeCountForVotes(target));
       stack.count = 0;
       stack.frustumCulled = false;
       stack.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      team.add(stack);
       this.stacks.push(stack);
 
       // Unit-sized boxes; resize() scales them to the photo width and the pile depth.
@@ -205,6 +209,10 @@ export class CompetitionScene {
 
     }
 
+    this.stacks.forEach((stack, side) => this.teams[bombs ? 1 - side : side].add(stack));
+    if (bombs) this.bombardment = new Bombardment(
+      scene, this.portraits, this.stacks, bombTextures, engine, () => this.sound?.playExplosion(),
+    );
     scene.add(this.bannerGroup);
     this.banner = new Label(this.bannerGroup, -0.3, 0.75, 8, 0xffdf8b);
     const confettiGeometry = new THREE.OctahedronGeometry(0.1);
@@ -245,7 +253,7 @@ export class CompetitionScene {
               const popping = time - spawnedAt < CUBE_POP_DURATION;
               if (!isNew && !popping && !physics.retiredThisFrame.has(body)
                 && (physics.retiredBodies.has(body) || body.isSleeping())) return;
-              if (isNew) {
+              if (isNew && !bombs) {
                 stack.setColorAt(index, this.cubeColors.get(body)!);
                 colored = true;
               }
@@ -305,6 +313,7 @@ export class CompetitionScene {
     this.frameWidth = width / 2;
     this.frameHeight = height;
     this.frameTop = camera.top;
+    this.bombardment?.resize(this.frameWidth, height);
     this.physics.forEach((physics) => physics.setSpawnTop(camera.top));
     this.platforms.forEach((platform) => platform.scale.set(this.frameWidth, 1, PILE_DEPTH));
     this.rims.forEach((rim) => rim.scale.set(this.frameWidth + 0.02, 1, PILE_DEPTH + 0.02));
@@ -348,6 +357,7 @@ export class CompetitionScene {
   }
 
   render(names: [string, string], scores: [number, number]): void {
+    if (scores.every((score) => score === 0) && this.currentScores.some(Boolean)) this.bombardment?.reset();
     this.currentScores = [...scores];
     for (let i = 0; i < 2; i++) {
       this.names[i].set(names[i].toUpperCase());
@@ -374,6 +384,10 @@ export class CompetitionScene {
 
   playVictory(): void {
     this.sound?.playVictory();
+  }
+
+  explodeLoser(loser: number): void {
+    this.bombardment?.explode(loser);
   }
 
   announce(message: string): void {

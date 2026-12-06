@@ -16,13 +16,14 @@ import { portraitForCompetitor } from './competition/match';
 // ---- Init ----
 const params = new URLSearchParams(window.location.search);
 const appMode = params.get('mode') ?? import.meta.env.VITE_APP_MODE ?? 'classic';
-if (appMode !== 'classic' && appMode !== 'competition') {
-  throw new Error(`Modo de aplicación desconocido: ${appMode}. Usa classic o competition.`);
+if (appMode !== 'classic' && appMode !== 'competition' && appMode !== 'competition_bombs') {
+  throw new Error(`Modo de aplicación desconocido: ${appMode}. Usa classic, competition o competition_bombs.`);
 }
+const isCompetition = appMode === 'competition' || appMode === 'competition_bombs';
 const canvas = document.getElementById('webgl') as HTMLCanvasElement;
 const scene = createScene();
 const camera = createCamera(window.innerWidth / window.innerHeight);
-const renderer = createRenderer(canvas, appMode === 'competition');
+const renderer = createRenderer(canvas, isCompetition);
 const engine = new AnimationEngine(scene, camera, renderer);
 const events = new EventManager();
 const socket = new APISocket(events);
@@ -40,13 +41,13 @@ const visualQueue = new VisualQueue(scene, engine, (action) => {
 });
 const speechToggle = document.getElementById('speech-toggle') as HTMLButtonElement;
 const competitors: [string, string] = [import.meta.env.VITE_COMPETITOR_1 ?? 'Lucifer', import.meta.env.VITE_COMPETITOR_2 ?? 'Jesus'];
-const competition = appMode === 'competition' ? new Competition({
+const competition = isCompetition ? new Competition({
   names: competitors,
   target: Number(import.meta.env.VITE_COMPETITION_TARGET ?? 5000),
 }, scene, engine, [
   portraitForCompetitor(competitors[0], import.meta.env.VITE_COMPETITOR_1_IMAGE),
   portraitForCompetitor(competitors[1], import.meta.env.VITE_COMPETITOR_2_IMAGE),
-]) : null;
+], appMode === 'competition_bombs') : null;
 
 if (competition) {
   speechToggle.hidden = true;
@@ -101,7 +102,7 @@ onResize();
 // ---- Handle actions ----
 events.onAction((action: VisualAction) => {
   if (competition && action.type === 'text') {
-    competition.vote(action.text, action.repetitions);
+    competition.vote(action.text, action.repetitions, action.simulated);
     return;
   }
   if (competition && action.type === 'gift') {

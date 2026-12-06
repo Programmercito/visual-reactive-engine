@@ -14,8 +14,9 @@ export class Competition {
   private frozen = false;
   private pendingWinner: MatchResult | null = null;
   private queue: [number, number] = [0, 0];
+  private simulatedQueue: [number, number] = [0, 0];
 
-  constructor(config: MatchConfig, scene: THREE.Scene, engine: AnimationEngine, photoUrls: [string, string]) {
+  constructor(config: MatchConfig, scene: THREE.Scene, engine: AnimationEngine, photoUrls: [string, string], private bombs = false) {
     this.match = new Match(config);
     let storage: Storage | null = null;
     try {
@@ -24,7 +25,7 @@ export class Competition {
       console.error('No se puede acceder al almacenamiento de victorias:', error);
     }
     this.tally = new WinTally(this.match.config.names, storage);
-    this.visual = new CompetitionScene(scene, engine, this.match.config.target);
+    this.visual = new CompetitionScene(scene, engine, this.match.config.target, bombs);
     this.visual.render(this.match.config.names, [0, 0]);
     this.visual.renderWins(this.tally.current());
     photoUrls.forEach((url, index) => {
@@ -44,11 +45,14 @@ export class Competition {
     return this.match.config.names[index];
   }
 
-  vote(text: string, repetitions = 1): void {
+  vote(text: string, repetitions = 1, simulated = false): void {
     if (this.frozen) return;
     const matched = this.match.matchText(text);
+    // A real vote stops the simulation: whatever simulated votes are still queued are dropped.
+    if (!simulated) this.simulatedQueue = [0, 0];
+    const target = simulated ? this.simulatedQueue : this.queue;
     matched.forEach((hit, index) => {
-      if (hit) this.queue[index] = Math.min(this.match.config.target, this.queue[index] + repetitions);
+      if (hit) target[index] = Math.min(this.match.config.target, target[index] + repetitions);
     });
   }
 
@@ -68,10 +72,12 @@ export class Competition {
       }
       return;
     }
-    if (!this.queue.some(Boolean)) return;
-    const counts: [number, number] = [votesPerTick(this.queue[0]), votesPerTick(this.queue[1])];
-    this.queue[0] -= counts[0];
-    this.queue[1] -= counts[1];
+    // Real votes always drain first; simulated ones only advance while no real vote is waiting.
+    const source = this.queue.some(Boolean) ? this.queue : this.simulatedQueue;
+    if (!source.some(Boolean)) return;
+    const counts: [number, number] = [votesPerTick(source[0]), votesPerTick(source[1])];
+    source[0] -= counts[0];
+    source[1] -= counts[1];
     const result = this.match.voteCounts(counts);
 
     this.visual.render(this.match.config.names, result.scores);
@@ -82,6 +88,7 @@ export class Competition {
     });
     if (result.winner !== null) {
       this.queue = [0, 0];
+      this.simulatedQueue = [0, 0];
       this.frozen = true;
       this.pendingWinner = result;
     }
@@ -93,6 +100,7 @@ export class Competition {
       : `¡${this.match.config.names[winner]} GANA!`;
     this.visual.announce(message.toUpperCase());
     if (winner !== 'tie') {
+      if (this.bombs) this.visual.explodeLoser(1 - winner);
       this.visual.renderWins(this.tally.record(winner));
       this.visual.playVictory();
     }
