@@ -10,6 +10,8 @@ const MAX_IN_FLIGHT = 40;
 const SPAWN_GAP = 0.4;
 // Column-top rescans run a few times per second instead of every physics step.
 const SCAN_EVERY_STEPS = 15;
+const MAX_ACTIVE_BODIES = 100;
+const SETTLE_STEPS = 30;
 export const CUBE_SIZE = 0.2;
 
 function columnKey(column: number, row: number): number {
@@ -34,15 +36,22 @@ export interface PileBounds {
 
 export class CubePhysics {
   readonly bodies: Rapier.RigidBody[] = [];
+  readonly retiredBodies = new Set<Rapier.RigidBody>();
+  readonly retiredThisFrame = new Set<Rapier.RigidBody>();
   private world: Rapier.World;
   private events: Rapier.EventQueue;
   private awaitingImpact = new Set<number>();
+  private activeBodies = new Set<Rapier.RigidBody>();
+  private bodiesByCollider = new Map<number, Rapier.RigidBody>();
+  private retireAfter = new Map<Rapier.RigidBody, number>();
+  private frozenColumns = new Map<number, { top: number; collider: Rapier.Collider }>();
   // Highest cube top seen in each grid column, so spawning does not scan every cube.
   private columnTops = new Map<number, number>();
   private votes = 0;
   private pending = 0;
   private accumulator = 0;
   private stepsSinceScan = 0;
+  private steps = 0;
   private rapier: typeof Rapier;
   private random: () => number;
   private onImpact?: () => void;
@@ -99,9 +108,11 @@ export class CubePhysics {
   }
 
   update(dt: number): void {
+    this.retiredThisFrame.clear();
     this.accumulator += Math.min(dt, 0.05);
     while (this.accumulator >= STEP) {
       this.accumulator -= STEP;
+      this.steps++;
       if (this.pending > 0) {
         for (let n = Math.min(this.pending, MAX_SPAWN_PER_STEP); n > 0 && this.awaitingImpact.size < MAX_IN_FLIGHT; n--) {
           if (this.spawn()) this.pending--;
@@ -110,8 +121,12 @@ export class CubePhysics {
       this.world.step(this.events);
       this.events.drainCollisionEvents((first, second, started) => {
         if (!started) return;
-        if (this.awaitingImpact.delete(first)) this.onImpact?.();
-        if (this.awaitingImpact.delete(second)) this.onImpact?.();
+        for (const handle of [first, second]) {
+          if (!this.awaitingImpact.delete(handle)) continue;
+          const body = this.bodiesByCollider.get(handle);
+          if (body) this.retireAfter.set(body, this.steps + SETTLE_STEPS);
+          this.onImpact?.();
+        }
       });
       // Scanning every body each step is the costly part; a few times per second is plenty.
       if (++this.stepsSinceScan >= SCAN_EVERY_STEPS) {
@@ -124,29 +139,77 @@ export class CubePhysics {
   // Drops cubes that fell out of the plate and refreshes the per-column tops used by spawn().
   private scan(): void {
     this.columnTops.clear();
-    for (let i = this.bodies.length - 1; i >= 0; i--) {
-      const position = this.bodies[i].translation();
+    this.frozenColumns.forEach(({ top }, key) => this.columnTops.set(key, top));
+    for (const body of this.activeBodies) {
+      const position = body.translation();
       if (position.y < -4.65) {
-        this.awaitingImpact.delete(this.bodies[i].collider(0).handle);
-        this.world.removeRigidBody(this.bodies[i]);
-        this.bodies.splice(i, 1);
+        const handle = body.collider(0).handle;
+        this.awaitingImpact.delete(handle);
+        this.bodiesByCollider.delete(handle);
+        this.retireAfter.delete(body);
+        this.activeBodies.delete(body);
+        this.world.removeRigidBody(body);
+        this.bodies.splice(this.bodies.indexOf(body), 1);
         this.layoutVersion++;
       } else {
-        const key = columnKey(Math.round(position.x / CUBE_SIZE), Math.round(position.z / CUBE_SIZE));
+        const column = Math.round(position.x / CUBE_SIZE);
+        const row = Math.round(position.z / CUBE_SIZE);
+        const key = columnKey(column, row);
         this.columnTops.set(key, Math.max(this.columnTops.get(key) ?? -Infinity, position.y));
+        const retireAt = this.retireAfter.get(body);
+        if (this.activeBodies.size > MAX_ACTIVE_BODIES && retireAt !== undefined && this.steps >= retireAt
+          && Math.abs(body.linvel().y) < 2
+          && Math.abs(position.x) < this.bounds.width / 2 && Math.abs(position.z) < this.bounds.depth / 2) {
+          this.freeze(body, key, column, row, position.y + CUBE_SIZE / 2);
+        }
       }
     }
   }
 
+  private freeze(body: Rapier.RigidBody, key: number, column: number, row: number, top: number): void {
+    // Keep settled cubes visible while a single collider represents each pile column.
+    const bottom = FLOOR_CENTER_Y + FLOOR_HALF_HEIGHT;
+    const previous = this.frozenColumns.get(key);
+    top = Math.max(top, previous?.top ?? bottom);
+    const halfHeight = Math.max((top - bottom) / 2, CUBE_SIZE / 2);
+    const center = { x: column * CUBE_SIZE, y: bottom + halfHeight, z: row * CUBE_SIZE };
+    if (previous) {
+      previous.top = top;
+      previous.collider.setHalfExtents({ x: CUBE_SIZE / 2, y: halfHeight, z: CUBE_SIZE / 2 });
+      previous.collider.setTranslation(center);
+    } else {
+      const collider = this.world.createCollider(
+        this.rapier.ColliderDesc.cuboid(CUBE_SIZE / 2, halfHeight, CUBE_SIZE / 2)
+          .setTranslation(center.x, center.y, center.z)
+          .setFriction(0.8),
+      );
+      this.frozenColumns.set(key, { top, collider });
+    }
+    this.bodiesByCollider.delete(body.collider(0).handle);
+    this.retireAfter.delete(body);
+    this.activeBodies.delete(body);
+    this.retiredBodies.add(body);
+    this.retiredThisFrame.add(body);
+    body.setEnabled(false);
+  }
+
   clear(): void {
     this.bodies.forEach((body) => this.world.removeRigidBody(body));
+    this.frozenColumns.forEach(({ collider }) => this.world.removeCollider(collider, true));
     this.bodies.length = 0;
     this.layoutVersion++;
     this.awaitingImpact.clear();
+    this.activeBodies.clear();
+    this.bodiesByCollider.clear();
+    this.retireAfter.clear();
+    this.retiredBodies.clear();
+    this.retiredThisFrame.clear();
+    this.frozenColumns.clear();
     this.columnTops.clear();
     this.votes = 0;
     this.pending = 0;
     this.accumulator = 0;
+    this.steps = 0;
   }
 
   private spawn(): boolean {
@@ -179,6 +242,8 @@ export class CubePhysics {
       body,
     );
     this.awaitingImpact.add(collider.handle);
+    this.activeBodies.add(body);
+    this.bodiesByCollider.set(collider.handle, body);
     this.bodies.push(body);
     return true;
   }

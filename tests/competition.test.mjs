@@ -440,6 +440,31 @@ test('una ráfaga se apila dentro del plato sin derramarse y el reinicio vacía 
   assert.equal(physics.bodies.length, 0);
 });
 
+test('conserva los cubos visibles mientras limita la física y limpia la pila al reiniciar', async () => {
+  await Rapier.init();
+  let seed = 1;
+  const random = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  let impacts = 0;
+  const physics = new CubePhysics(Rapier, BOUNDS, random, () => { impacts++; });
+  physics.setVotes(600);
+  for (let i = 0; i < 3600; i++) physics.update(1 / 60);
+  assert.equal(physics.remaining, 0);
+  assert.equal(physics.bodies.length, 600);
+  assert.equal(impacts, 600);
+  assert.ok(physics.retiredBodies.size >= 500);
+  assert.ok(physics.bodies.length - physics.retiredBodies.size <= 100);
+  physics.setVotes(0);
+  assert.equal(physics.bodies.length, 0);
+  assert.equal(physics.retiredBodies.size, 0);
+  physics.setVotes(1);
+  for (let i = 0; i < 180; i++) physics.update(1 / 60);
+  assert.equal(physics.bodies.length, 1);
+  assert.ok(physics.bodies[0].translation().y < -3);
+});
+
 test('la plataforma acumula 30 cubos y produce un impacto por cubo', async () => {
   await Rapier.init();
   let seed = 1;

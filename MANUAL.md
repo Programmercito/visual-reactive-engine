@@ -50,12 +50,13 @@ VITE_COMPETITOR_2_IMAGE=
 
 Reinicia Vite y recarga el navegador después de cambiar `.env`; en producción estas variables se fijan al hacer el build. Messi y CR7 incluyen fotos de ejemplo. Para reemplazarlas, coloca tus fotos en `public/assets/images/` y configura sus rutas, o usa URLs con permisos CORS. Los demás competidores sin foto muestran una silueta. La transmisión no muestra controles de configuración.
 
-Las fotos de ejemplo están bajo [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/). Si las utilizas en una transmisión, incluye estos créditos en su descripción:
+Si utilizas las fotos de ejemplo en una transmisión, incluye estos créditos en su descripción:
 
-- Messi: [M.Caimary, Lionel Messi 2, 2011](https://commons.wikimedia.org/wiki/File:Lionel_Messi_2,_2011.jpg), CC BY 2.0; recortada en pantalla.
+- Messi: [Hossein Zohrevand / Tasnim News Agency, Lionel Messi, 2022](https://commons.wikimedia.org/wiki/File:Lionel-Messi-Argentina-2022-FIFA-World-Cup.jpg), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); recortada en pantalla y sin la marca de agua original.
 - CR7: [Gordon Flood, C Ronaldo](https://commons.wikimedia.org/wiki/File:C_Ronaldo.jpg), CC BY 2.0; recortada en pantalla.
 
 Las fotos llenan cada mitad de la pantalla y se recortan para cubrirla; los textos y los bloques se renderizan sobre ellas en 3D. El lienzo sigue siendo transparente fuera de las imágenes o donde estas tengan transparencia. Por cada voto cae un cubo sobre la base; los cubos chocan y pueden caerse sin afectar al marcador. Si llegan muchos votos juntos, los cubos aparecen progresivamente. La victoria se celebra cuando los marcadores visibles terminan de alcanzar los votos recibidos; después comienza una nueva ronda.
+Para mantener la fluidez con muchos votos, los cubos acumulados dejan de simularse individualmente y permanecen visibles; los nuevos cubos siguen chocando con la pila.
 Al iniciar una ronda, las bases están vacías: el primer cubo aparece al llegar a diez votos.
 
 Cada voto produce un sonido breve; además, cada cubo produce otro sonido al chocar por primera vez. Si el navegador bloquea la reproducción automática, haz clic en la página o interactúa con la fuente de navegador en OBS para habilitar el audio. Ajusta su volumen en el mezclador de OBS.

@@ -243,8 +243,8 @@ export class CompetitionScene {
                 this.cubeColors.set(body, cubeShade(COLORS[i]));
               }
               const popping = time - spawnedAt < CUBE_POP_DURATION;
-              // Resting cubes keep the matrix they were last given, so skip them.
-              if (!isNew && !popping && body.isSleeping()) return;
+              if (!isNew && !popping && !physics.retiredThisFrame.has(body)
+                && (physics.retiredBodies.has(body) || body.isSleeping())) return;
               if (isNew) {
                 stack.setColorAt(index, this.cubeColors.get(body)!);
                 colored = true;
