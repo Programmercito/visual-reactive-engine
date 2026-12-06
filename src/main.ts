@@ -8,6 +8,7 @@ import { AnimationEngine } from './core/animation-engine';
 import { EventManager, type VisualAction } from './api/events';
 import { APISocket } from './api/websocket';
 import { VisualQueue } from './effects/visual-queue';
+import { CenterAlert } from './effects/center-alert';
 import { SpeechQueue } from './effects/speech-queue';
 import { getMode, MODES, type AnimationMode } from './config/modes';
 import { Competition } from './competition/competition';
@@ -28,6 +29,7 @@ const engine = new AnimationEngine(scene, camera, renderer);
 const events = new EventManager();
 const socket = new APISocket(events);
 const speechQueue = new SpeechQueue();
+const centerAlert = appMode === 'competition_bombs' ? new CenterAlert(document.getElementById('overlay')!) : null;
 let currentMode: AnimationMode = getMode();
 const visualQueue = new VisualQueue(scene, engine, (action) => {
   const sender = action.sender?.replace(/^@/, '').trim();
@@ -47,11 +49,12 @@ const competition = isCompetition ? new Competition({
 }, scene, engine, [
   portraitForCompetitor(competitors[0], import.meta.env.VITE_COMPETITOR_1_IMAGE),
   portraitForCompetitor(competitors[1], import.meta.env.VITE_COMPETITOR_2_IMAGE),
-], appMode === 'competition_bombs') : null;
+], appMode === 'competition_bombs', (text) => speechQueue.add(text)) : null;
 
 if (competition) {
   speechToggle.hidden = true;
   document.getElementById('app')!.classList.add('competition-mode');
+  if (appMode === 'competition_bombs') speechQueue.setEnabled(true);
 } else if (!speechQueue.supported) {
   speechToggle.disabled = true;
   speechToggle.textContent = 'Voz no disponible';
@@ -101,12 +104,22 @@ onResize();
 
 // ---- Handle actions ----
 events.onAction((action: VisualAction) => {
-  if (competition && action.type === 'text') {
-    competition.vote(action.text, action.repetitions, action.simulated);
+  if (centerAlert && action.type === 'follow') {
+    const sender = action.sender.replace(/^@/, '');
+    centerAlert.show(`🎉 ¡${sender} NOS SIGUE! 💙`);
     return;
   }
+  if (centerAlert && action.type === 'gift') {
+    const sender = action.sender?.replace(/^@/, '') || 'Alguien';
+    const quantity = action.count > 1 ? ` ×${action.count}` : '';
+    centerAlert.show(`🎁 ${sender} REGALÓ ${action.gift}${quantity} ✨`);
+  }
   if (competition && action.type === 'gift') {
-    competition.voteGift(action.diamonds ?? action.count);
+    // Gifts are stored as donor credits by the Logic API and apply to that donor's next valid vote.
+    return;
+  }
+  if (competition && action.type === 'text') {
+    competition.vote(action.text, action.repetitions, action.simulated);
     return;
   }
   if (competition && action.type !== 'set-mode' && action.type !== 'clear') return;
@@ -118,6 +131,9 @@ events.onAction((action: VisualAction) => {
     case 'explosion':
     case 'spawn': {
       visualQueue.add(action, currentMode.id);
+      break;
+    }
+    case 'follow': {
       break;
     }
     case 'set-mode': {

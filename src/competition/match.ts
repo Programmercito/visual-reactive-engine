@@ -26,6 +26,54 @@ export function portraitForCompetitor(name: string, configured: string | undefin
   }
 }
 
+export function progressToTarget(score: number, target: number): { progress: number; remaining: number } {
+  const current = Math.max(0, Math.min(score, target));
+  return {
+    progress: target > 0 ? current / target : 0,
+    remaining: Math.max(0, target - current),
+  };
+}
+
+export function leadingProgress(scores: [number, number], target: number): {
+  leader: 0 | 1 | null;
+  progress: number;
+  remaining: number;
+} {
+  const leader: 0 | 1 | null = scores[0] === scores[1] ? null : scores[0] > scores[1] ? 0 : 1;
+  const { progress, remaining } = progressToTarget(Math.max(...scores), target);
+  return { leader, progress, remaining };
+}
+
+export function progressMilestoneAnnouncements(
+  previousScores: [number, number],
+  scores: [number, number],
+  names: [string, string],
+  target: number,
+): string[] {
+  const previousBest = Math.max(...previousScores);
+  const best = Math.max(...scores);
+  const leader: 0 | 1 | null = scores[0] === scores[1] ? null : scores[0] > scores[1] ? 0 : 1;
+  const announcements: string[] = [];
+
+  for (const milestone of [1000, 2000]) {
+    if (previousBest < milestone && best >= milestone) {
+      const score = milestone.toLocaleString('es-MX');
+      announcements.push(leader === null
+        ? `¡Se llegó a ${score} votos!`
+        : `¡${names[leader]} llegó a ${score} votos!`);
+    }
+  }
+
+  const previousRemaining = target - previousBest;
+  const remaining = target - best;
+  for (const milestone of [500, 300, 200, 100]) {
+    if (previousRemaining > milestone && remaining <= milestone) {
+      announcements.push(`¡Solo faltan ${milestone}!`);
+    }
+  }
+  return announcements;
+}
+
 function normalize(value: string): string {
   return value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 }
@@ -74,11 +122,6 @@ export class Match {
       containsName(text, this.config.names[0]),
       containsName(text, this.config.names[1]),
     ];
-  }
-
-  voteGift(count: number): MatchResult {
-    const untilWinner = Math.min(...this.scores.map((score) => this.config.target - score));
-    return this.addVotes([true, true], Math.min(count, untilWinner));
   }
 
   private addVotes(matched: [boolean, boolean], count: number): MatchResult {

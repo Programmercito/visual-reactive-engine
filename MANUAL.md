@@ -35,7 +35,7 @@ Levanta un servidor WebSocket + HTTP en `ws://localhost:8787` / `http://localhos
 
 Abre `http://localhost:5173/?mode=competition` para iniciar una batalla de menciones, o `?mode=classic` para usar los regalos y mensajes habituales. El parámetro de la URL tiene prioridad sobre `.env`. Añade `&demo` para simular votos.
 
-Para jugar con bombas, usa `?mode=competition_bombs` o `VITE_APP_MODE=competition_bombs`. Cada voto deja caer una bomba sobre la base del rival; las bombas usan la misma física y tamaño que los cubos. Al ganar, la foto cubierta explota en pedazos con destello, chispas y sonido. Un empate no destruye ninguna foto. Se mantienen los mismos votos, regalos, meta, sonidos de votos, victorias y reinicio que en `competition`.
+Para jugar con bombas, usa `?mode=competition_bombs` o `VITE_APP_MODE=competition_bombs` y configura `APP_MODE=competition_bombs` en `gift-logic-api`. La lógica mantiene las reglas de competencia y añade los nuevos seguidores; seguidores y regalos aparecen centrados con texto y emojis. Cada diamante se guarda para el siguiente voto válido de quien lo envió y equivale a 3 bombitas para el competidor que mencione; una rosa de 1 diamante equivale a 3. No se reparten entre los dos. Cada voto deja caer una bomba sobre la base del rival. Una única barra compartida muestra el avance del líder; la voz anuncia al llegar a 1000 y 2000 votos, y cuando falten 500, 300, 200 y 100. Al ganar, la foto cubierta explota en pedazos con destello, chispas y sonido. Un empate no destruye ninguna foto.
 
 Son modos independientes: la competencia cuenta menciones y el modo clásico conserva las animaciones de mensajes y regalos. Ambos mantienen el borde; en competencia se ajusta a los bordes de la pantalla.
 

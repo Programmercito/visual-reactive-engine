@@ -1,6 +1,6 @@
 import type * as THREE from 'three';
 import type { AnimationEngine } from '../core/animation-engine';
-import { Match, votesPerTick, type MatchConfig, type MatchResult } from './match';
+import { Match, progressMilestoneAnnouncements, votesPerTick, type MatchConfig, type MatchResult } from './match';
 import { CompetitionScene, loadPortrait } from './competition-scene';
 import { WinTally } from './win-tally';
 
@@ -15,8 +15,16 @@ export class Competition {
   private pendingWinner: MatchResult | null = null;
   private queue: [number, number] = [0, 0];
   private simulatedQueue: [number, number] = [0, 0];
+  private previousScores: [number, number] = [0, 0];
 
-  constructor(config: MatchConfig, scene: THREE.Scene, engine: AnimationEngine, photoUrls: [string, string], private bombs = false) {
+  constructor(
+    config: MatchConfig,
+    scene: THREE.Scene,
+    engine: AnimationEngine,
+    photoUrls: [string, string],
+    private bombs = false,
+    private readonly speak: (text: string) => void = () => {},
+  ) {
     this.match = new Match(config);
     let storage: Storage | null = null;
     try {
@@ -56,12 +64,6 @@ export class Competition {
     });
   }
 
-  voteGift(count: number): void {
-    if (this.frozen || count === 0) return;
-    this.queue[0] = Math.min(this.match.config.target, this.queue[0] + count);
-    this.queue[1] = Math.min(this.match.config.target, this.queue[1] + count);
-  }
-
   private drain(): void {
     this.visual.renderWins(this.tally.current());
     if (this.pendingWinner) {
@@ -79,6 +81,16 @@ export class Competition {
     source[0] -= counts[0];
     source[1] -= counts[1];
     const result = this.match.voteCounts(counts);
+    if (this.bombs && typeof this.speak === 'function') {
+      const announcements = progressMilestoneAnnouncements(
+        this.previousScores ?? [0, 0],
+        result.scores,
+        this.match.config.names,
+        this.match.config.target,
+      );
+      announcements.forEach((announcement) => this.speak(announcement));
+    }
+    this.previousScores = [...result.scores];
 
     this.visual.render(this.match.config.names, result.scores);
     result.matched.forEach((hit, index) => {
@@ -108,6 +120,7 @@ export class Competition {
     this.winnerTimer = window.setTimeout(() => {
       this.visual.clearAnnouncement();
       this.visual.render(this.match.config.names, [0, 0]);
+      this.previousScores = [0, 0];
       this.frozen = false;
     }, 4000);
   }

@@ -6,6 +6,7 @@ export interface APIEvent {
     | 'show-image'
     | 'particles'
     | 'text'
+    | 'follow'
     | 'gift'
     | 'explosion'
     | 'set-mode'
@@ -34,6 +35,7 @@ export type VisualAction =
   | { type: 'show-image'; image: string; duration: number; x?: number; y?: number; scale?: number }
   | { type: 'particles'; preset: string; x?: number; y?: number; duration: number }
   | { type: 'text'; text: string; sender?: string; mode?: string; repetitions?: number; simulated?: boolean; duration: number }
+  | { type: 'follow'; sender: string; duration: number }
   | { type: 'gift'; sender?: string; gift: string; count: number; diamonds?: number; duration: number }
   | { type: 'explosion'; x?: number; y?: number; preset?: string; duration: number }
   | { type: 'set-mode'; mode: AnimationMode }
@@ -106,6 +108,11 @@ export class EventManager {
           simulated: event.simulated === true,
           duration,
         };
+
+      case 'follow': {
+        const sender = typeof event.sender === 'string' ? event.sender.trim().slice(0, 64) : '';
+        return sender ? { type: 'follow', sender, duration } : null;
+      }
 
       case 'gift':
         if (typeof event.gift !== 'string' || !event.gift.trim()) return null;

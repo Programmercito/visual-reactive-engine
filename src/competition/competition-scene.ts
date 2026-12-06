@@ -4,13 +4,15 @@ import { TextGeometry } from 'three/addons/geometries/TextGeometry.js';
 import type { Font } from 'three/addons/loaders/FontLoader.js';
 import type { AnimationEngine } from '../core/animation-engine';
 import { getFont } from '../effects/text-font';
-import { portraitCrop } from './match';
+import { leadingProgress, portraitCrop } from './match';
 import { cubeCountForVotes } from './cube-layout';
 import { CUBE_SIZE, PILE_DEPTH, CubePhysics } from './cube-physics';
 import { CubeSound } from './cube-sound';
 import { Bombardment, bombTexture } from './bombardment';
 
 const COLORS = [0x30cfff, 0xff5a87] as const;
+const PROGRESS_BAR_WIDTH = 9.2;
+const PROGRESS_BAR_Y = -4.37;
 const CUBE_POP_DURATION = 0.5;
 const cubePop = gsap.parseEase('back.out(1.8)');
 
@@ -146,19 +148,28 @@ export class CompetitionScene {
   private written = [0, 0];
   private sound: CubeSound | null = null;
   private currentScores: [number, number] = [0, 0];
+  private competitorNames: [string, string] = ['', ''];
   private shownScores: [number, number] = [-1, -1];
   private cubeTransform = new THREE.Object3D();
   private platforms: THREE.Mesh[] = [];
   private rims: THREE.LineSegments[] = [];
   private banner: Label;
   private bannerGroup = new THREE.Group();
+  private progressGroup = new THREE.Group();
+  private progressFill: THREE.Mesh | null = null;
+  private progressLabel: Label | null = null;
+  private progressState = '';
   private celebration: THREE.Mesh[] = [];
   private frameWidth = 4.5;
   private frameHeight = 16;
   private frameTop = 8;
   private bombardment: Bombardment | null = null;
+  private readonly target: number;
+  private readonly showProgress: boolean;
 
   constructor(scene: THREE.Scene, engine: AnimationEngine, target: number, bombs = false) {
+    this.target = target;
+    this.showProgress = bombs;
     const tileGeometry = new THREE.PlaneGeometry(CUBE_SIZE, CUBE_SIZE);
     const tileTexture = cubeTexture();
     const photoGeometry = new THREE.PlaneGeometry(1, 1);
@@ -178,8 +189,10 @@ export class CompetitionScene {
       this.teams.push(team);
       this.names.push(new Label(team, -5.05, 0.55, 3.8));
       this.scores.push(new Label(team, -6.15, 1.1, 3.5, color, side === 0 ? 0.5 : 0));
-      const voteLabel = new Label(team, -7.05, 0.24, 2.5);
-      voteLabel.set('VOTOS');
+      if (!bombs) {
+        const voteLabel = new Label(team, -7.05, 0.24, 2.5);
+        voteLabel.set('VOTOS');
+      }
       this.wins.push(new Label(team, -7.52, 0.22, 3.8, 0xffdf8b));
 
       const texture = bombs ? bombTexture(side) : tileTexture;
@@ -207,6 +220,24 @@ export class CompetitionScene {
       team.add(rim);
       this.rims.push(rim);
 
+    }
+
+    if (bombs) {
+      const progressTrack = new THREE.Mesh(
+        new THREE.PlaneGeometry(PROGRESS_BAR_WIDTH, 0.56),
+        new THREE.MeshBasicMaterial({ color: 0x182338 }),
+      );
+      progressTrack.position.set(0, PROGRESS_BAR_Y, 0.65);
+      this.progressGroup.add(progressTrack);
+      this.progressFill = new THREE.Mesh(
+        new THREE.PlaneGeometry(1, 0.46),
+        new THREE.MeshBasicMaterial({ color: COLORS[0] }),
+      );
+      this.progressFill.position.set(-PROGRESS_BAR_WIDTH / 2, PROGRESS_BAR_Y, 0.67);
+      this.progressFill.scale.x = 0;
+      this.progressGroup.add(this.progressFill);
+      this.progressLabel = new Label(this.progressGroup, PROGRESS_BAR_Y, 0.28, 8.1, 0xffffff);
+      scene.add(this.progressGroup);
     }
 
     this.stacks.forEach((stack, side) => this.teams[bombs ? 1 - side : side].add(stack));
@@ -275,6 +306,9 @@ export class CompetitionScene {
             if (colored && stack.instanceColor) stack.instanceColor.needsUpdate = true;
           }
         });
+        if (this.showProgress && this.shownScores.every((score) => score >= 0)) {
+          this.updateLeadingProgress(this.shownScores);
+        }
         return true;
       },
     });
@@ -315,6 +349,7 @@ export class CompetitionScene {
     this.frameTop = camera.top;
     this.bombardment?.resize(this.frameWidth, height);
     this.physics.forEach((physics) => physics.setSpawnTop(camera.top));
+    this.progressGroup.position.y = -(height - 16) / 2;
     this.platforms.forEach((platform) => platform.scale.set(this.frameWidth, 1, PILE_DEPTH));
     this.rims.forEach((rim) => rim.scale.set(this.frameWidth + 0.02, 1, PILE_DEPTH + 0.02));
     this.portraits.forEach((photo, index) => {
@@ -360,9 +395,27 @@ export class CompetitionScene {
     if (scores.every((score) => score === 0) && this.currentScores.some(Boolean)) this.bombardment?.reset();
     this.currentScores = [...scores];
     for (let i = 0; i < 2; i++) {
+      this.competitorNames[i] = names[i];
       this.names[i].set(names[i].toUpperCase());
       this.physics[i]?.setVotes(scores[i]);
     }
+  }
+
+  private updateLeadingProgress(scores: [number, number]): void {
+    if (!this.progressFill || !this.progressLabel) return;
+    const { leader, progress, remaining } = leadingProgress(scores, this.target);
+    const format = (value: number) => value.toLocaleString('es-MX');
+    const score = Math.max(...scores);
+    const label = leader === null
+      ? `EMPATE · ${format(score)} / ${format(this.target)} · FALTAN ${format(remaining)}`
+      : `LÍDER: ${this.competitorNames[leader].toUpperCase()} · ${format(score)} / ${format(this.target)} · FALTAN ${format(remaining)}`;
+    const state = `${leader}:${progress}:${label}`;
+    if (state === this.progressState) return;
+    this.progressState = state;
+    this.progressFill.scale.x = PROGRESS_BAR_WIDTH * progress;
+    this.progressFill.position.x = -PROGRESS_BAR_WIDTH / 2 + (PROGRESS_BAR_WIDTH * progress) / 2;
+    (this.progressFill.material as THREE.MeshBasicMaterial).color.setHex(leader === null ? 0xffdf8b : COLORS[leader]);
+    this.progressLabel.set(label);
   }
 
   renderWins(wins: [number, number]): void {

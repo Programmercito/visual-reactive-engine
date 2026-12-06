@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { Match, portraitCrop, portraitForCompetitor, validateConfig, votesPerTick } from '../src/competition/match.ts';
+import { Match, portraitCrop, portraitForCompetitor, leadingProgress, progressMilestoneAnnouncements, progressToTarget, validateConfig, votesPerTick } from '../src/competition/match.ts';
 import { EventManager } from '../src/api/events.ts';
 import { createServer } from 'vite';
 import Rapier from '@dimforge/rapier3d-compat';
@@ -162,17 +162,22 @@ test('rechaza diamantes inválidos en vez de contar regalos por error', () => {
   assert.equal(errors.length, 4);
 });
 
-test('los votos de regalo se suman a ambos y respetan la victoria y el empate', () => {
-  const match = new Match({ names: ['Messi', 'CR7'], target: 5 });
-  match.vote('Messi');
-  assert.deepEqual(match.voteGift(3), { matched: [true, true], scores: [4, 3], winner: null });
-  assert.deepEqual(match.voteGift(1), { matched: [true, true], scores: [5, 4], winner: 0 });
-  assert.deepEqual(match.voteGift(5), { matched: [true, true], scores: [5, 5], winner: 'tie' });
-  match.vote('Messi');
-  assert.deepEqual(match.voteGift(5), { matched: [true, true], scores: [5, 4], winner: 0 });
+test('normaliza eventos de nuevos seguidores para el modo de alertas', () => {
+  const events = new EventManager();
+  const received = [];
+  events.onAction((action) => received.push(action));
+  events.process({ action: 'follow', sender: '@ana' });
+  events.process({ action: 'follow' });
+  assert.deepEqual(received, [{ type: 'follow', sender: '@ana', duration: 5 }]);
 });
 
-test('las colas procesan regalos y mensajes sin perder votos', async () => {
+test('un voto multiplicado solo suma al competidor mencionado', () => {
+  const match = new Match({ names: ['Messi', 'CR7'], target: 100 });
+  assert.deepEqual(match.vote('Messi', 50), { matched: [true, false], scores: [50, 0], winner: null });
+  assert.deepEqual(match.vote('CR7', 25), { matched: [false, true], scores: [50, 25], winner: null });
+});
+
+test('las colas aplican las repeticiones del regalo solo al voto elegido', async () => {
   const server = await createServer({ configFile: false, server: { middlewareMode: true }, appType: 'custom' });
   try {
     const { Competition } = await server.ssrLoadModule('/src/competition/competition.ts');
@@ -190,19 +195,17 @@ test('las colas procesan regalos y mensajes sin perder votos', async () => {
       },
     });
 
-    competition.voteGift(0);
-    competition.voteGift(20);
-    competition.vote('Messi');
+    competition.vote('Messi', 20);
     competition.drain();
-    assert.deepEqual(scores, [3, 2]);
+    assert.deepEqual(scores, [2, 0]);
     while (competition.queue.some(Boolean)) competition.drain();
-    assert.deepEqual(scores, [21, 20]);
+    assert.deepEqual(scores, [20, 0]);
   } finally {
     await server.close();
   }
 });
 
-test('las ráfagas de cada competidor avanzan en paralelo y los regalos suman a ambos', async () => {
+test('las ráfagas de menciones avanzan en paralelo sin repartir el voto entre ambos', async () => {
   const server = await createServer({ configFile: false, server: { middlewareMode: true }, appType: 'custom' });
   try {
     const { Competition } = await server.ssrLoadModule('/src/competition/competition.ts');
@@ -223,11 +226,10 @@ test('las ráfagas de cada competidor avanzan en paralelo y los regalos suman a 
     assert.deepEqual(scores, [10, 0]);
     competition.vote('CR7', 4000);
     competition.vote('sin nombres', 100);
-    competition.voteGift(3);
     competition.drain();
     assert.deepEqual(scores, [20, 10]);
     while (competition.queue.some(Boolean)) competition.drain();
-    assert.deepEqual(scores, [5003, 4003]);
+    assert.deepEqual(scores, [5000, 4000]);
   } finally {
     await server.close();
   }
@@ -402,7 +404,7 @@ test('suma una victoria al ganador pero no en un empate', async () => {
   }
 });
 
-test('CR7 gana con 5000 propios, no con 2500 cada uno, y espera a los marcadores visibles', async () => {
+test('CR7 gana con 5000 votos propios y espera a los marcadores visibles', async () => {
   const server = await createServer({ configFile: false, server: { middlewareMode: true }, appType: 'custom' });
   const originalWindow = globalThis.window;
   globalThis.window = { setTimeout: () => 1 };
@@ -426,7 +428,7 @@ test('CR7 gana con 5000 propios, no con 2500 cada uno, y espera a los marcadores
         announce: (message) => announcements.push(message),
       },
     });
-    competition.voteGift(2500);
+    competition.vote('Messi CR7', 2500);
     while (competition.queue.some(Boolean)) competition.drain();
     assert.deepEqual(scores, [2500, 2500]);
     assert.equal(competition.frozen, false);
@@ -606,6 +608,40 @@ test('elige retratos por defecto para Lucifer y Jesus y respeta fotos configurad
   assert.equal(portraitForCompetitor('Jesus', undefined), '/assets/images/jesus.webp');
   assert.equal(portraitForCompetitor('Lucifer', '/assets/images/propia.png'), '/assets/images/propia.png');
   assert.equal(portraitForCompetitor('Luna', ''), '');
+});
+
+test('calcula el avance hacia la meta y limita valores fuera del rango', () => {
+  assert.deepEqual(progressToTarget(0, 3000), { progress: 0, remaining: 3000 });
+  assert.deepEqual(progressToTarget(750, 3000), { progress: 0.25, remaining: 2250 });
+  assert.deepEqual(progressToTarget(3000, 3000), { progress: 1, remaining: 0 });
+  assert.deepEqual(progressToTarget(3500, 3000), { progress: 1, remaining: 0 });
+  assert.deepEqual(progressToTarget(-10, 3000), { progress: 0, remaining: 3000 });
+});
+
+test('el progreso compartido sigue al competidor más cerca de ganar', () => {
+  assert.deepEqual(leadingProgress([1500, 900], 3000), { leader: 0, progress: 0.5, remaining: 1500 });
+  assert.deepEqual(leadingProgress([900, 1500], 3000), { leader: 1, progress: 0.5, remaining: 1500 });
+  assert.deepEqual(leadingProgress([1500, 1500], 3000), { leader: null, progress: 0.5, remaining: 1500 });
+});
+
+test('genera avisos de voz al alcanzar hitos y acercarse a la meta', () => {
+  const names = ['Lucifer', 'Jesus'];
+  assert.deepEqual(
+    progressMilestoneAnnouncements([990, 900], [1000, 900], names, 3000),
+    ['¡Lucifer llegó a 1,000 votos!'],
+  );
+  assert.deepEqual(
+    progressMilestoneAnnouncements([1990, 1500], [2000, 1500], names, 3000),
+    ['¡Lucifer llegó a 2,000 votos!'],
+  );
+  assert.deepEqual(
+    progressMilestoneAnnouncements([2490, 1500], [2500, 1500], names, 3000),
+    ['¡Solo faltan 500!'],
+  );
+  assert.deepEqual(
+    progressMilestoneAnnouncements([2690, 1500], [2700, 1500], names, 3000),
+    ['¡Solo faltan 300!'],
+  );
 });
 
 test('recorta las fotos para cubrir el alto o ancho completo de cada mitad', () => {
