@@ -39,7 +39,7 @@ const visualQueue = new VisualQueue(scene, engine, (action) => {
   speechQueue.add(spokenText);
 });
 const speechToggle = document.getElementById('speech-toggle') as HTMLButtonElement;
-const competitors: [string, string] = [import.meta.env.VITE_COMPETITOR_1 ?? 'Messi', import.meta.env.VITE_COMPETITOR_2 ?? 'CR7'];
+const competitors: [string, string] = [import.meta.env.VITE_COMPETITOR_1 ?? 'Lucifer', import.meta.env.VITE_COMPETITOR_2 ?? 'Jesus'];
 const competition = appMode === 'competition' ? new Competition({
   names: competitors,
   target: Number(import.meta.env.VITE_COMPETITION_TARGET ?? 5000),

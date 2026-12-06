@@ -41,16 +41,21 @@ Para elegir los valores iniciales, copia `.env.example` a `.env` y ajusta:
 
 ```env
 VITE_APP_MODE=competition
-VITE_COMPETITOR_1=Messi
-VITE_COMPETITOR_2=CR7
+VITE_COMPETITOR_1=Lucifer
+VITE_COMPETITOR_2=Jesus
 VITE_COMPETITION_TARGET=2000
-VITE_COMPETITOR_1_IMAGE=
-VITE_COMPETITOR_2_IMAGE=
+VITE_COMPETITOR_1_IMAGE=/assets/images/lucifer.jpg
+VITE_COMPETITOR_2_IMAGE=/assets/images/jesus.webp
 ```
 
-Reinicia Vite y recarga el navegador después de cambiar `.env`; en producción estas variables se fijan al hacer el build. Messi y CR7 incluyen fotos de ejemplo. Para reemplazarlas, coloca tus fotos en `public/assets/images/` y configura sus rutas, o usa URLs con permisos CORS. Los demás competidores sin foto muestran una silueta. La transmisión no muestra controles de configuración.
+Reinicia Vite y recarga el navegador después de cambiar `.env`; en producción estas variables se fijan al hacer el build. Las imágenes actuales son las proporcionadas para Lucifer y Jesus. Puedes reemplazarlas configurando sus rutas o URLs. Verifica los permisos del sitio de origen antes de distribuir o monetizar la transmisión.
 
-Si utilizas las fotos de ejemplo en una transmisión, incluye estos créditos en su descripción:
+Fuentes de las imágenes configuradas:
+
+- Lucifer: [imagen de Freepik](https://img.freepik.com/fotos-premium/hombre-hombre-negocios-diablo-satanas-lucifer-cuernos-traje-sobre-fondo-fuego-portada-libro-novela_118086-12405.jpg).
+- Jesus: [imagen proporcionada desde Bing](https://tse3.mm.bing.net/th/id/OIP.YZpW63xtw5eYX02OrDH_uQHaLH?r=0&rs=1&pid=ImgDetMain&o=7&rm=3).
+
+Los antiguos archivos de ejemplo de Messi y CR7 se conservan en `public/assets/images/`. Si los usas en una transmisión, incluye estos créditos en su descripción:
 
 - Messi: [Hossein Zohrevand / Tasnim News Agency, Lionel Messi, 2022](https://commons.wikimedia.org/wiki/File:Lionel-Messi-Argentina-2022-FIFA-World-Cup.jpg), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); recortada en pantalla y sin la marca de agua original.
 - CR7: [Gordon Flood, C Ronaldo](https://commons.wikimedia.org/wiki/File:C_Ronaldo.jpg), CC BY 2.0; recortada en pantalla.
@@ -66,7 +71,7 @@ Para comprobar la transparencia, coloca la fuente de navegador encima de otra fu
 Cada evento `text` recibido suma como máximo un voto por cada nombre completo mencionado, sin distinguir mayúsculas ni tildes; si aparecen ambos, ambos reciben un voto. No cuentan fragmentos de otras palabras. Con `repetitions` (entero positivo, por defecto `1`) un mismo mensaje suma ese número de votos a cada nombre mencionado. Cada competidor tiene su propia cola: sus votos se liberan en tandas a ritmo legible, sin esperar a que termine la cola del otro, y nunca pasan la meta. Los regalos suman votos a **ambos** competidores: se usa `diamonds` si se proporciona y, si no, `count`. Gana quien alcanza la meta individual, no la suma de ambos; si ambos llegan en la misma tanda, se anuncia un empate. No se aceptan votos mientras terminan los cubos ni durante el anuncio. Cada navegador mantiene su propio marcador mientras está conectado.
 
 ```json
-{ "action": "text", "sender": "@ana", "text": "¡Vamos Messi!" }
+{ "action": "text", "sender": "@ana", "text": "¡Vamos Lucifer!" }
 ```
 
 ---

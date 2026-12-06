@@ -480,10 +480,10 @@ test('la plataforma acumula 30 cubos y produce un impacto por cubo', async () =>
   assert.equal(impacts, 30);
 });
 
-test('elige fotos de ejemplo solo para sus competidores y respeta fotos configuradas', () => {
-  assert.equal(portraitForCompetitor(' MESSI ', ''), '/assets/images/messi-example.jpg');
-  assert.equal(portraitForCompetitor('cr7', undefined), '/assets/images/cr7-example.jpg');
-  assert.equal(portraitForCompetitor('Messi', '/assets/images/propia.png'), '/assets/images/propia.png');
+test('elige retratos por defecto para Lucifer y Jesus y respeta fotos configuradas', () => {
+  assert.equal(portraitForCompetitor(' LUCIFER ', ''), '/assets/images/lucifer.jpg');
+  assert.equal(portraitForCompetitor('Jesus', undefined), '/assets/images/jesus.webp');
+  assert.equal(portraitForCompetitor('Lucifer', '/assets/images/propia.png'), '/assets/images/propia.png');
   assert.equal(portraitForCompetitor('Luna', ''), '');
 });
 

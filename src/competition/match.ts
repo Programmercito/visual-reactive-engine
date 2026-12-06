@@ -20,8 +20,8 @@ export function portraitCrop(imageWidth: number, imageHeight: number, frameWidth
 export function portraitForCompetitor(name: string, configured: string | undefined): string {
   if (configured?.trim()) return configured.trim();
   switch (name.trim().toLowerCase()) {
-    case 'messi': return '/assets/images/messi-example.jpg';
-    case 'cr7': return '/assets/images/cr7-example.jpg';
+    case 'lucifer': return '/assets/images/lucifer.jpg';
+    case 'jesus': return '/assets/images/jesus.webp';
     default: return '';
   }
 }

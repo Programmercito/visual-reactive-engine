@@ -318,8 +318,23 @@ export class CompetitionScene {
   }
 
   private cropPortrait(texture: THREE.Texture): void {
-    const image = texture.image as { width: number; height: number };
-    const crop = portraitCrop(image.width, image.height, this.frameWidth, this.frameHeight);
+    const image = texture.image as {
+      width: number;
+      height: number;
+      naturalWidth?: number;
+      naturalHeight?: number;
+    };
+    const crop = portraitCrop(
+      image.naturalWidth || image.width,
+      image.naturalHeight || image.height,
+      this.frameWidth,
+      this.frameHeight,
+    );
+    if (texture.wrapS !== THREE.RepeatWrapping || texture.wrapT !== THREE.RepeatWrapping) {
+      texture.wrapS = THREE.RepeatWrapping;
+      texture.wrapT = THREE.RepeatWrapping;
+      texture.needsUpdate = true;
+    }
     texture.repeat.set(crop.x, crop.y);
     texture.offset.set(crop.offsetX, crop.offsetY);
   }
