@@ -167,6 +167,7 @@ export class CompetitionScene {
         map: placeholder(color), transparent: true, depthWrite: false,
       }));
       photo.position.z = -2;
+      scene.add(photo);
       this.portraits.push(photo);
 
       const team = new THREE.Group();

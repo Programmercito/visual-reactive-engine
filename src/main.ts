@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import gsap from 'gsap';
 import { createScene } from './core/scene';
-import { createCamera, updateCameraOnResize } from './core/camera';
+import { createCamera, updateCameraOnResize, VERTICAL_WIDTH } from './core/camera';
 import { createRenderer } from './core/renderer';
 import { AnimationEngine } from './core/animation-engine';
 import { EventManager, type VisualAction } from './api/events';
@@ -78,17 +78,22 @@ if (competition) {
 
 // ---- Resize ----
 function onResize() {
-  // Competition keeps a fixed phone proportion (9:16); CSS scales the canvas box to fit the window.
-  const w = competition ? 540 : window.innerWidth;
-  const h = competition ? 960 : window.innerHeight;
-  renderer.setSize(w, h, !competition);
   if (competition) {
-    // The renderer's initial window-size style would override the CSS box.
+    const app = document.getElementById('app')!;
+    const aspect = app.clientWidth / app.clientHeight;
+    renderer.setSize(540, Math.round(540 / aspect), false);
     canvas.style.width = '';
     canvas.style.height = '';
+    camera.left = -VERTICAL_WIDTH / 2;
+    camera.right = VERTICAL_WIDTH / 2;
+    camera.top = VERTICAL_WIDTH / (2 * aspect);
+    camera.bottom = -camera.top;
+    camera.updateProjectionMatrix();
+    competition.resize(camera);
+  } else {
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    updateCameraOnResize(camera, window.innerWidth / window.innerHeight);
   }
-  updateCameraOnResize(camera, w / h);
-  competition?.resize(camera);
 }
 window.addEventListener('resize', onResize);
 onResize();
