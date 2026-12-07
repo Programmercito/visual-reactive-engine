@@ -1,5 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
 import { Match, portraitCrop, portraitForCompetitor, leadingProgress, progressMilestoneAnnouncements, progressToTarget, validateConfig, votesPerTick } from '../src/competition/match.ts';
 import { EventManager } from '../src/api/events.ts';
 import { createServer } from 'vite';
@@ -8,9 +9,24 @@ import { cubeCountForVotes } from '../src/competition/cube-layout.ts';
 import { CUBE_SIZE, CubePhysics, PILE_DEPTH } from '../src/competition/cube-physics.ts';
 import { CubeSound } from '../src/competition/cube-sound.ts';
 import { WinTally } from '../src/competition/win-tally.ts';
+import { createCamera, OUTPUT_HEIGHT, OUTPUT_WIDTH, VERTICAL_HEIGHT, VERTICAL_WIDTH } from '../src/core/camera.ts';
 import * as THREE from 'three';
 
 const BOUNDS = { width: 4.5, depth: PILE_DEPTH, top: 8 };
+
+test('encuadra la competencia en 890×1920', () => {
+  const aspect = OUTPUT_WIDTH / OUTPUT_HEIGHT;
+  const camera = createCamera(aspect);
+  assert.equal(OUTPUT_WIDTH, 890);
+  assert.equal(OUTPUT_HEIGHT, 1920);
+  assert.ok(Math.abs(VERTICAL_WIDTH / VERTICAL_HEIGHT - aspect) < 1e-10);
+  assert.ok(Math.abs((camera.right - camera.left) / (camera.top - camera.bottom) - aspect) < 1e-10);
+});
+
+test('el contenedor HTML de competencia conserva 890×1920', () => {
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  assert.match(html, /#app\.competition-mode\s*\{[^}]*width:\s*890px;[^}]*height:\s*1920px;/s);
+});
 
 test('la explosión cubre y destruye solo al rival, y restaura la escena al reiniciar', async () => {
   const server = await createServer({ configFile: false, server: { middlewareMode: true }, appType: 'custom' });
@@ -108,24 +124,28 @@ test('el sonido de explosión reproduce ruido filtrado y un golpe grave', () => 
   assert.ok(ramps.some(([kind, value]) => kind === 'ramp' && value === 120));
 });
 
-test('cuenta nombres completos una vez por mensaje, sin distinguir mayúsculas ni tildes', () => {
-  const match = new Match({ names: ['Messi', 'CR7'], target: 3 });
-  assert.deepEqual(match.vote('MESSI messi y cr7!').scores, [1, 1]);
-  assert.deepEqual(match.vote('messiano y xcr7').matched, [false, false]);
-  const accented = new Match({ names: ['José', 'Ana'], target: 3 });
-  assert.deepEqual(accented.vote('vamos JOSE').scores, [1, 0]);
+test('solo A o B vota; los nombres visibles no cuentan como opciones', () => {
+  const match = new Match({ names: ['Messi', 'CR7'], target: 5 });
+  assert.deepEqual(match.vote('A').scores, [1, 0]);
+  assert.deepEqual(match.vote('b!').scores, [1, 1]);
+  assert.deepEqual(match.matchText(' ¡A! '), [true, false]);
+  assert.deepEqual(match.matchText('voto A'), [false, false]);
+  assert.deepEqual(match.matchText('Á'), [false, false]);
+  assert.deepEqual(match.matchText('Messi'), [false, false]);
+  assert.deepEqual(match.matchText('CR7'), [false, false]);
+  assert.deepEqual(match.matchText('A y B'), [false, false]);
 });
 
 test('anuncia la victoria y acepta votos para la siguiente ronda inmediatamente', () => {
   const match = new Match({ names: ['Messi', 'CR7'], target: 2 });
-  match.vote('messi');
-  assert.deepEqual(match.vote('Messi'), { matched: [true, false], scores: [2, 0], winner: 0 });
-  assert.deepEqual(match.vote('cr7').scores, [0, 1]);
+  match.vote('a');
+  assert.deepEqual(match.vote('A'), { matched: [true, false], scores: [2, 0], winner: 0 });
+  assert.deepEqual(match.vote('b').scores, [0, 1]);
 });
 
 test('resuelve un empate y valida la configuración', () => {
   const match = new Match({ names: ['A', 'B'], target: 1 });
-  assert.equal(match.vote('A y B').winner, 'tie');
+  assert.equal(match.voteCounts([1, 1]).winner, 'tie');
   assert.deepEqual(match.vote('B').scores, [0, 1]);
   assert.ok(validateConfig({ names: ['José', 'jose'], target: 3 }));
   assert.ok(validateConfig({ names: ['A', 'B'], target: 0 }));
@@ -171,10 +191,10 @@ test('normaliza eventos de nuevos seguidores para el modo de alertas', () => {
   assert.deepEqual(received, [{ type: 'follow', sender: '@ana', duration: 5 }]);
 });
 
-test('un voto multiplicado solo suma al competidor mencionado', () => {
+test('un voto multiplicado solo suma al lado elegido', () => {
   const match = new Match({ names: ['Messi', 'CR7'], target: 100 });
-  assert.deepEqual(match.vote('Messi', 50), { matched: [true, false], scores: [50, 0], winner: null });
-  assert.deepEqual(match.vote('CR7', 25), { matched: [false, true], scores: [50, 25], winner: null });
+  assert.deepEqual(match.vote('A', 50), { matched: [true, false], scores: [50, 0], winner: null });
+  assert.deepEqual(match.vote('B', 25), { matched: [false, true], scores: [50, 25], winner: null });
 });
 
 test('las colas aplican las repeticiones del regalo solo al voto elegido', async () => {
@@ -195,7 +215,7 @@ test('las colas aplican las repeticiones del regalo solo al voto elegido', async
       },
     });
 
-    competition.vote('Messi', 20);
+    competition.vote('A', 20);
     competition.drain();
     assert.deepEqual(scores, [2, 0]);
     while (competition.queue.some(Boolean)) competition.drain();
@@ -205,7 +225,7 @@ test('las colas aplican las repeticiones del regalo solo al voto elegido', async
   }
 });
 
-test('las ráfagas de menciones avanzan en paralelo sin repartir el voto entre ambos', async () => {
+test('las ráfagas de votos avanzan en paralelo sin repartir puntos entre ambos', async () => {
   const server = await createServer({ configFile: false, server: { middlewareMode: true }, appType: 'custom' });
   try {
     const { Competition } = await server.ssrLoadModule('/src/competition/competition.ts');
@@ -221,10 +241,10 @@ test('las ráfagas de menciones avanzan en paralelo sin repartir el voto entre a
       },
     });
 
-    competition.vote('Messi', 5000);
+    competition.vote('A', 5000);
     competition.drain();
     assert.deepEqual(scores, [10, 0]);
-    competition.vote('CR7', 4000);
+    competition.vote('B', 4000);
     competition.vote('sin nombres', 100);
     competition.drain();
     assert.deepEqual(scores, [20, 10]);
@@ -247,12 +267,13 @@ test('si ambos alcanzan la meta en la misma tanda se anuncia empate', async () =
       tally: { current: () => [0, 0] },
       visual: { render() {}, renderWins() {}, playVote() {}, animateVote() {} },
     });
-    competition.vote('Messi CR7', 10);
+    competition.vote('A', 10);
+    competition.vote('B', 10);
     while (!competition.frozen) competition.drain();
     assert.equal(competition.pendingWinner.winner, 'tie');
     assert.deepEqual(competition.pendingWinner.scores, [10, 10]);
     assert.deepEqual(competition.queue, [0, 0]);
-    competition.vote('CR7', 10);
+    competition.vote('B', 10);
     assert.deepEqual(competition.queue, [0, 0]);
   } finally {
     await server.close();
@@ -272,9 +293,9 @@ test('una cola pendiente del rival se descarta al terminar la ronda', async () =
       tally: { current: () => [0, 0] },
       visual: { render(_names, current) { scores = current; }, renderWins() {}, playVote() {}, animateVote() {} },
     });
-    competition.vote('Messi', 5000);
+    competition.vote('A', 5000);
     while (scores[0] < 4900) competition.drain();
-    competition.vote('CR7', 4000);
+    competition.vote('B', 4000);
     while (!competition.frozen) competition.drain();
     assert.equal(competition.pendingWinner.winner, 0);
     assert.equal(competition.pendingWinner.scores[0], 5000);
@@ -297,8 +318,8 @@ test('normaliza las repeticiones y nunca suma más allá de la meta', () => {
   assert.deepEqual(received.map((action) => action.simulated), [false, false, false, true]);
 
   const match = new Match({ names: ['Messi', 'CR7'], target: 10 });
-  assert.deepEqual(match.vote('Messi CR7', 4).scores, [4, 4]);
-  assert.deepEqual(match.vote('Messi', 100), { matched: [true, false], scores: [10, 4], winner: 0 });
+  assert.deepEqual(match.vote('A y B', 4).scores, [0, 0]);
+  assert.deepEqual(match.vote('A', 100), { matched: [true, false], scores: [10, 0], winner: 0 });
 });
 
 test('un mensaje con repeticiones se libera igual que esos mismos mensajes enviados uno a uno', async () => {
@@ -323,8 +344,8 @@ test('un mensaje con repeticiones se libera igual que esos mismos mensajes envia
       while (competition.queue.some(Boolean)) competition.drain();
       return frames;
     };
-    const batched = run((c) => c.vote('Messi', 400));
-    const individual = run((c) => { for (let i = 0; i < 400; i++) c.vote('Messi'); });
+    const batched = run((c) => c.vote('A', 400));
+    const individual = run((c) => { for (let i = 0; i < 400; i++) c.vote('A'); });
     assert.deepEqual(batched, individual);
     assert.deepEqual(batched.at(-1), [400, 0]);
     assert.ok(batched.every((frame, i) => i === 0 || frame[0] - batched[i - 1][0] <= 10));
@@ -340,15 +361,15 @@ test('un voto real descarta los votos simulados pendientes y estos no avanzan mi
     const { Competition } = await server.ssrLoadModule('/src/competition/competition.ts');
     const frames = [];
     const competition = Object.assign(Object.create(Competition.prototype), {
-      match: new Match({ names: ['Lucifer', 'Jesus'], target: 1000 }),
+      match: new Match({ names: ['Messi', 'CR7'], target: 1000 }),
       queue: [0, 0],
       simulatedQueue: [0, 0],
       frozen: false,
       tally: { current: () => [0, 0] },
       visual: { render(_names, current) { frames.push([...current]); }, renderWins() {}, playVote() {}, animateVote() {} },
     });
-    competition.vote('Lucifer', 50, true);
-    competition.vote('Jesus', 3);
+    competition.vote('A', 50, true);
+    competition.vote('B', 3);
     while (competition.queue.some(Boolean) || competition.simulatedQueue.some(Boolean)) competition.drain();
     assert.deepEqual(frames.at(-1), [0, 3]);
   } finally {
@@ -389,12 +410,12 @@ test('suma una victoria al ganador pero no en un empate', async () => {
       tally: { current: () => [0, 0], record: (winner) => { recorded.push(winner); return [1, 0]; } },
       visual: { render() {}, renderWins() {}, playVote() {}, animateVote() {}, announce() {}, playVictory() {}, scoresSettled: () => true },
     });
-    competition.vote('Messi');
+    competition.vote('A');
     competition.drain();
     competition.drain();
     assert.deepEqual(recorded, [0]);
     competition.frozen = false;
-    competition.vote('Messi CR7');
+    competition.vote('A B');
     competition.drain();
     competition.drain();
     assert.deepEqual(recorded, [0]);
@@ -428,15 +449,16 @@ test('CR7 gana con 5000 votos propios y espera a los marcadores visibles', async
         announce: (message) => announcements.push(message),
       },
     });
-    competition.vote('Messi CR7', 2500);
+    competition.vote('A', 2500);
+    competition.vote('B', 2500);
     while (competition.queue.some(Boolean)) competition.drain();
     assert.deepEqual(scores, [2500, 2500]);
     assert.equal(competition.frozen, false);
-    for (let i = 0; i < 2499; i++) competition.vote('CR7');
+    for (let i = 0; i < 2499; i++) competition.vote('B');
     while (competition.queue.some(Boolean)) competition.drain();
     assert.deepEqual(scores, [2500, 4999]);
     assert.equal(competition.frozen, false);
-    competition.vote('CR7');
+    competition.vote('B');
     competition.drain();
     assert.deepEqual(scores, [2500, 5000]);
     assert.equal(competition.frozen, true);
@@ -603,10 +625,10 @@ test('la plataforma acumula 30 cubos y produce un impacto por cubo', async () =>
   assert.equal(impacts, 30);
 });
 
-test('elige retratos por defecto para Lucifer y Jesus y respeta fotos configuradas', () => {
-  assert.equal(portraitForCompetitor(' LUCIFER ', ''), '/assets/images/lucifer.jpg');
-  assert.equal(portraitForCompetitor('Jesus', undefined), '/assets/images/jesus.webp');
-  assert.equal(portraitForCompetitor('Lucifer', '/assets/images/propia.png'), '/assets/images/propia.png');
+test('elige retratos por defecto para Messi y CR7 y respeta fotos configuradas', () => {
+  assert.equal(portraitForCompetitor(' Messi ', ''), '/assets/images/messi-thinking-meme.jpg');
+  assert.equal(portraitForCompetitor('CR7', undefined), '/assets/images/cr7-siuuu-meme.jpg');
+  assert.equal(portraitForCompetitor('Messi', '/assets/images/propia.png'), '/assets/images/propia.png');
   assert.equal(portraitForCompetitor('Luna', ''), '');
 });
 
@@ -625,14 +647,14 @@ test('el progreso compartido sigue al competidor más cerca de ganar', () => {
 });
 
 test('genera avisos de voz al alcanzar hitos y acercarse a la meta', () => {
-  const names = ['Lucifer', 'Jesus'];
+  const names = ['Messi', 'CR7'];
   assert.deepEqual(
     progressMilestoneAnnouncements([990, 900], [1000, 900], names, 3000),
-    ['¡Lucifer llegó a 1,000 votos!'],
+    ['¡Messi llegó a 1,000 votos!'],
   );
   assert.deepEqual(
     progressMilestoneAnnouncements([1990, 1500], [2000, 1500], names, 3000),
-    ['¡Lucifer llegó a 2,000 votos!'],
+    ['¡Messi llegó a 2,000 votos!'],
   );
   assert.deepEqual(
     progressMilestoneAnnouncements([2490, 1500], [2500, 1500], names, 3000),
@@ -645,6 +667,15 @@ test('genera avisos de voz al alcanzar hitos y acercarse a la meta', () => {
 });
 
 test('recorta las fotos para cubrir el alto o ancho completo de cada mitad', () => {
-  assert.deepEqual(portraitCrop(800, 800, 200, 400), { x: 0.4, y: 0.8, offsetX: 0.3, offsetY: 1 - 0.8 });
-  assert.deepEqual(portraitCrop(200, 800, 400, 400), { x: 0.8, y: 0.2, offsetX: (1 - 0.8) / 2, offsetY: 0.8 });
+  assert.deepEqual(portraitCrop(800, 800, 200, 400), { x: 0.5, y: 1, offsetX: 0.25, offsetY: 0 });
+  assert.deepEqual(portraitCrop(200, 800, 400, 400), { x: 1, y: 0.25, offsetX: 0, offsetY: 0.75 });
 });
+
+test('enfoca el recorte de CR7 hacia su cara sin desplazar el centro del canvas', () => {
+  const crop = portraitCrop(1080, 1350, 3.708, 16, 0.64, 0.06);
+  assert.ok(Math.abs(crop.offsetX + crop.x / 2 - 0.64) < 1e-10);
+  assert.equal(crop.offsetY, 0.06);
+  assert.equal(portraitCrop(640, 356, 3.708, 16, 0.5, -0.05).offsetY, -0.05);
+  assert.equal(crop.y, 1);
+});
+

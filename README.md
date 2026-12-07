@@ -39,9 +39,9 @@ Para ver una demo automática abre `http://localhost:5173/?demo`.
 
 ### Batalla de competidores
 
-Abre `http://localhost:5173/?mode=competition` para contar menciones de Lucifer y Jesus. Cada comentario suma un voto por competidor mencionado y por cada voto cae un cubo 3D. Si un cubo se cae, el marcador no cambia. El primero en llegar a la meta gana y empieza otra ronda. Configura los nombres, fotos y meta en `.env`.
+Abre `http://localhost:5173/?mode=competition` para iniciar la competencia. Solo los comentarios `A` o `B` (mayúscula o minúscula) votan; los nombres configurados siguen visibles en pantalla y se ajustan en `.env`. Las letras grandes sobre cada lado indican cómo votar. Cada voto hace caer un cubo; si un cubo se cae, el marcador no cambia. El primero en llegar a la meta gana y empieza otra ronda.
 
-Para la variante visual de bombas, abre `http://localhost:5173/?mode=competition_bombs` y configura `APP_MODE=competition_bombs` en `gift-logic-api`: la lógica mantiene la competencia y además envía nuevos seguidores. Seguidores y regalos aparecen en el centro con texto y emojis. Cada diamante da 3 bombitas para el siguiente voto válido del remitente, solo para el competidor que mencione; una rosa de 1 diamante da 3. Una única barra compartida muestra quién está más cerca de la meta. La voz anuncia hitos de votos. Al ganar, la foto del perdedor explota en pedazos.
+Para la variante visual de bombas, abre `http://localhost:5173/?mode=competition_bombs` y configura `APP_MODE=competition_bombs` en `gift-logic-api`: la lógica mantiene las reglas A/B y además envía nuevos seguidores. Seguidores y regalos aparecen en el centro con texto y emojis. Cada diamante da 3 bombitas para el siguiente voto válido del remitente, solo para el lado elegido; una rosa de 1 diamante da 3. Una única barra compartida muestra quién está más cerca de la meta. La voz anuncia hitos de votos. Al ganar, la foto del perdedor explota en pedazos.
 
 El modo clásico de regalos y mensajes sigue siendo el predeterminado. Puedes cambiar el inicio con `VITE_APP_MODE` y ajustar la batalla en `.env`; consulta el manual para todos los detalles.
 

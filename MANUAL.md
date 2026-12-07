@@ -1,6 +1,7 @@
 # Visual Reactive Engine — Manual de uso
 
-Aplicación fullscreen vertical (9:16) que reproduce un vídeo de fondo y renderiza animaciones 3D sobre él en tiempo real, controladas por eventos desde una API WebSocket/HTTP.
+Aplicación fullscreen vertical (890×1920) que reproduce un vídeo de fondo y renderiza animaciones 3D sobre él en tiempo real, controladas por eventos desde una API WebSocket/HTTP.
+El buffer de salida se mantiene fijo en 890×1920. La vista previa se reduce proporcionalmente para caber en ventanas más pequeñas, sin cambiar la proporción ni recortar el contenido.
 
 **Sin integración con TikTok ni OBS.** Solo expone una API local que tú puedes conectar a cualquier fuente externa.
 
@@ -33,34 +34,33 @@ Levanta un servidor WebSocket + HTTP en `ws://localhost:8787` / `http://localhos
 
 ### Modo competencia
 
-Abre `http://localhost:5173/?mode=competition` para iniciar una batalla de menciones, o `?mode=classic` para usar los regalos y mensajes habituales. El parámetro de la URL tiene prioridad sobre `.env`. Añade `&demo` para simular votos.
+Abre `http://localhost:5173/?mode=competition` para iniciar una batalla, o `?mode=classic` para usar los regalos y mensajes habituales. En competencia solo cuentan los votos `A` y `B` (sin distinguir mayúsculas; se admite puntuación alrededor). Las letras grandes sobre cada lado indican la opción; los nombres configurados siguen apareciendo en pantalla. El parámetro de la URL tiene prioridad sobre `.env`. Añade `&demo` para simular votos.
 
-Para jugar con bombas, usa `?mode=competition_bombs` o `VITE_APP_MODE=competition_bombs` y configura `APP_MODE=competition_bombs` en `gift-logic-api`. La lógica mantiene las reglas de competencia y añade los nuevos seguidores; seguidores y regalos aparecen centrados con texto y emojis. Cada diamante se guarda para el siguiente voto válido de quien lo envió y equivale a 3 bombitas para el competidor que mencione; una rosa de 1 diamante equivale a 3. No se reparten entre los dos. Cada voto deja caer una bomba sobre la base del rival. Una única barra compartida muestra el avance del líder; la voz anuncia al llegar a 1000 y 2000 votos, y cuando falten 500, 300, 200 y 100. Al ganar, la foto cubierta explota en pedazos con destello, chispas y sonido. Un empate no destruye ninguna foto.
+Para jugar con bombas, usa `?mode=competition_bombs` o `VITE_APP_MODE=competition_bombs` y configura `APP_MODE=competition_bombs` en `gift-logic-api`. La lógica mantiene los votos A/B y añade los nuevos seguidores; seguidores y regalos aparecen centrados con texto y emojis. Cada diamante se guarda para el siguiente voto válido de quien lo envió y equivale a 3 bombitas para el lado elegido (`A` o `B`); una rosa de 1 diamante equivale a 3. No se reparten entre los dos. Cada voto deja caer una bomba sobre la base del rival. Una única barra compartida muestra el avance del líder; la voz anuncia al llegar a 1000 y 2000 votos, y cuando falten 500, 300, 200 y 100. Al ganar, la foto cubierta explota en pedazos con destello, chispas y sonido. Un empate no destruye ninguna foto.
 
-Son modos independientes: la competencia cuenta menciones y el modo clásico conserva las animaciones de mensajes y regalos. Ambos mantienen el borde; en competencia se ajusta a los bordes de la pantalla.
+Son modos independientes: la competencia cuenta votos A/B y el modo clásico conserva las animaciones de mensajes y regalos. Ambos mantienen el borde; en competencia se ajusta a los bordes de la pantalla.
 
 Para elegir los valores iniciales, copia `.env.example` a `.env` y ajusta:
 
 ```env
 VITE_APP_MODE=competition
-VITE_COMPETITOR_1=Lucifer
-VITE_COMPETITOR_2=Jesus
+VITE_COMPETITOR_1=Messi
+VITE_COMPETITOR_2=CR7
 VITE_COMPETITION_TARGET=5000
-VITE_COMPETITOR_1_IMAGE=/assets/images/lucifer.jpg
-VITE_COMPETITOR_2_IMAGE=/assets/images/jesus.webp
+VITE_COMPETITOR_1_IMAGE=/assets/images/messi-pessi-hd.jpg
+VITE_COMPETITOR_2_IMAGE=/assets/images/cr7-front-hd.jpg
 ```
 
-Reinicia Vite y recarga el navegador después de cambiar `.env`; en producción estas variables se fijan al hacer el build. Las imágenes actuales son las proporcionadas para Lucifer y Jesus. Puedes reemplazarlas configurando sus rutas o URLs. Verifica los permisos del sitio de origen antes de distribuir o monetizar la transmisión.
+Reinicia Vite y recarga el navegador después de cambiar `.env`; en producción estas variables se fijan al hacer el build. Messi usa el meme de Pessi viejito y CR7 una foto deportiva normal. Puedes reemplazarlas configurando otras rutas o URLs. Verifica los permisos de las imágenes antes de distribuir o monetizar la transmisión.
 
 Fuentes de las imágenes configuradas:
 
-- Lucifer: [imagen de Freepik](https://img.freepik.com/fotos-premium/hombre-hombre-negocios-diablo-satanas-lucifer-cuernos-traje-sobre-fondo-fuego-portada-libro-novela_118086-12405.jpg).
-- Jesus: [imagen proporcionada desde Bing](https://tse3.mm.bing.net/th/id/OIP.YZpW63xtw5eYX02OrDH_uQHaLH?r=0&rs=1&pid=ImgDetMain&o=7&rm=3).
+- Messi: imagen del meme Pessi en [Know Your Meme](https://knowyourmeme.com/memes/pessi), usada a pantalla completa.
+- CR7: [foto oficial de The White House](https://commons.wikimedia.org/wiki/File:President_Donald_Trump_meets_with_Cristiano_Ronaldo_in_the_Oval_Office_(54933344262).jpg), recortada para mostrar a CR7. Fuente: Daniel Torok / The White House.
 
-Los antiguos archivos de ejemplo de Messi y CR7 se conservan en `public/assets/images/`. Si los usas en una transmisión, incluye estos créditos en su descripción:
+Los retratos deportivos anteriores de Messi y CR7 se conservan como ejemplos en `public/assets/images/`:
 
 - Messi: [Hossein Zohrevand / Tasnim News Agency, Lionel Messi, 2022](https://commons.wikimedia.org/wiki/File:Lionel-Messi-Argentina-2022-FIFA-World-Cup.jpg), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); recortada en pantalla y sin la marca de agua original.
-- CR7: [Gordon Flood, C Ronaldo](https://commons.wikimedia.org/wiki/File:C_Ronaldo.jpg), CC BY 2.0; recortada en pantalla.
 
 Las fotos llenan cada mitad de la pantalla y se recortan para cubrirla; los textos y los bloques se renderizan sobre ellas en 3D. El lienzo sigue siendo transparente fuera de las imágenes o donde estas tengan transparencia. Por cada voto cae un cubo sobre la base; los cubos chocan y pueden caerse sin afectar al marcador. Si llegan muchos votos juntos, los cubos aparecen progresivamente. La victoria se celebra cuando los marcadores visibles terminan de alcanzar los votos recibidos; después comienza una nueva ronda.
 Para mantener la fluidez con muchos votos, los cubos acumulados dejan de simularse individualmente y permanecen visibles; los nuevos cubos siguen chocando con la pila.
@@ -70,10 +70,10 @@ Cada voto produce un sonido breve; además, cada cubo produce otro sonido al cho
 
 Para comprobar la transparencia, coloca la fuente de navegador encima de otra fuente en OBS: un navegador o una escena vacía pueden mostrar negro o blanco detrás de las zonas transparentes.
 
-Cada evento `text` recibido suma como máximo un voto por cada nombre completo mencionado, sin distinguir mayúsculas ni tildes; si aparecen ambos, ambos reciben un voto. No cuentan fragmentos de otras palabras. Con `repetitions` (entero positivo, por defecto `1`) un mismo mensaje suma ese número de votos a cada nombre mencionado. Cada competidor tiene su propia cola: sus votos se liberan en tandas a ritmo legible, sin esperar a que termine la cola del otro, y nunca pasan la meta. Los regalos suman votos a **ambos** competidores: se usa `diamonds` si se proporciona y, si no, `count`. Gana quien alcanza la meta individual, no la suma de ambos; si ambos llegan en la misma tanda, se anuncia un empate. No se aceptan votos mientras terminan los cubos ni durante el anuncio. Cada navegador mantiene su propio marcador mientras está conectado.
+Cada evento `text` cuenta solo si su contenido es exactamente `A` o `B`, sin distinguir mayúsculas y permitiendo puntuación alrededor; los nombres visibles no son opciones de voto. No cuentan frases, nombres ni mensajes que incluyan ambas letras. Con `repetitions` (entero positivo, por defecto `1`) el voto suma ese número al lado elegido. Cada lado tiene su propia cola: los votos se liberan en tandas a ritmo legible, sin esperar a que termine la cola rival, y nunca pasan la meta. Los diamantes guardados se aplican al próximo voto válido del remitente. Gana quien alcanza la meta individual; si ambos llegan en la misma tanda, se anuncia un empate. No se aceptan votos mientras terminan los cubos ni durante el anuncio. Cada navegador mantiene su propio marcador mientras está conectado.
 
 ```json
-{ "action": "text", "sender": "@ana", "text": "¡Vamos Lucifer!" }
+{ "action": "text", "sender": "@ana", "text": "A" }
 ```
 
 ---
@@ -204,7 +204,7 @@ Si no colocas nada, el motor usa **fallbacks automáticos**:
 
 ### Formatos recomendados
 
-- Vídeo: `.mp4` H.264, 1080x1920, 30 FPS.
+- Vídeo: `.mp4` H.264, 890×1920 o mayor con la misma proporción, 30 FPS.
 - Imágenes: `.webp` o `.png` con transparencia.
 - Modelos: `.glb` optimizado, < 5 MB, animaciones incluidas.
 
@@ -216,7 +216,7 @@ Si no colocas nada, el motor usa **fallbacks automáticos**:
 src/
   core/
     scene.ts              escena Three.js
-    camera.ts             cámara vertical 9:16
+    camera.ts             cámara vertical 890×1920
     renderer.ts           WebGL renderer
     animation-engine.ts   loop y cola de efectos
     video-background.ts   vídeo de fondo + fallback

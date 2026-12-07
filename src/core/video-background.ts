@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { VERTICAL_HEIGHT, VERTICAL_WIDTH } from './camera';
 
 const VIDEO_PATH = '/assets/videos/background.mp4';
 
@@ -82,8 +83,8 @@ export class VideoBackground {
   fit(): void {
     const cam = this.camera as THREE.OrthographicCamera;
     const aspect = Math.abs((cam.right - cam.left) / (cam.top - cam.bottom));
-    // Fill the camera frustum while preserving 9:16 coverage.
-    const targetAspect = 9 / 16;
+    // Fill the camera frustum while preserving the configured output ratio.
+    const targetAspect = VERTICAL_WIDTH / VERTICAL_HEIGHT;
     let w = cam.right - cam.left;
     let h = cam.top - cam.bottom;
     if (aspect > targetAspect) {

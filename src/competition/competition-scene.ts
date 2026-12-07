@@ -9,10 +9,12 @@ import { cubeCountForVotes } from './cube-layout';
 import { CUBE_SIZE, PILE_DEPTH, CubePhysics } from './cube-physics';
 import { CubeSound } from './cube-sound';
 import { Bombardment, bombTexture } from './bombardment';
+import { VERTICAL_WIDTH } from '../core/camera';
 
 const COLORS = [0x30cfff, 0xff5a87] as const;
-const PROGRESS_BAR_WIDTH = 9.2;
+const PROGRESS_BAR_WIDTH = VERTICAL_WIDTH * 0.9;
 const PROGRESS_BAR_Y = -4.37;
+const WINNER_BANNER_Y = 3;
 const CUBE_POP_DURATION = 0.5;
 const cubePop = gsap.parseEase('back.out(1.8)');
 
@@ -119,6 +121,10 @@ class Label {
     this.group.scale.setScalar(Math.min(1, this.width / width));
   }
 
+  positionAt(x: number, y: number): void {
+    this.group.position.set(x, y, 0.6);
+  }
+
   pulse(): void {
     const scale = this.group.scale.x;
     gsap.fromTo(this.group.scale, { x: scale * 1.22, y: scale * 1.22, z: scale }, {
@@ -135,6 +141,7 @@ export async function loadPortrait(source: string): Promise<THREE.Texture> {
 
 export class CompetitionScene {
   private names: Label[] = [];
+  private voteOptions: Label[] = [];
   private scores: Label[] = [];
   private wins: Label[] = [];
   private portraits: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>[] = [];
@@ -187,13 +194,16 @@ export class CompetitionScene {
       const team = new THREE.Group();
       scene.add(team);
       this.teams.push(team);
-      this.names.push(new Label(team, -5.05, 0.55, 3.8));
-      this.scores.push(new Label(team, -6.15, 1.1, 3.5, color, side === 0 ? 0.5 : 0));
+      this.names.push(new Label(team, -5.05, 0.55, 3.5));
+      const voteOption = new Label(team, 0, 2.3, 3.5);
+      voteOption.set(side === 0 ? 'A' : 'B');
+      this.voteOptions.push(voteOption);
+      this.scores.push(new Label(team, -6.15, 1.1, 3.5, color));
       if (!bombs) {
         const voteLabel = new Label(team, -7.05, 0.24, 2.5);
         voteLabel.set('VOTOS');
       }
-      this.wins.push(new Label(team, -7.52, 0.22, 3.8, 0xffdf8b));
+      this.wins.push(new Label(team, -7.52, 0.22, 3.5, 0xffdf8b));
 
       const texture = bombs ? bombTexture(side) : tileTexture;
       if (bombs) bombTextures.push(texture);
@@ -236,7 +246,7 @@ export class CompetitionScene {
       this.progressFill.position.set(-PROGRESS_BAR_WIDTH / 2, PROGRESS_BAR_Y, 0.67);
       this.progressFill.scale.x = 0;
       this.progressGroup.add(this.progressFill);
-      this.progressLabel = new Label(this.progressGroup, PROGRESS_BAR_Y, 0.28, 8.1, 0xffffff);
+      this.progressLabel = new Label(this.progressGroup, PROGRESS_BAR_Y, 0.28, PROGRESS_BAR_WIDTH - 0.3, 0xffffff);
       scene.add(this.progressGroup);
     }
 
@@ -245,7 +255,7 @@ export class CompetitionScene {
       scene, this.portraits, this.stacks, bombTextures, engine, () => this.sound?.playExplosion(),
     );
     scene.add(this.bannerGroup);
-    this.banner = new Label(this.bannerGroup, -0.3, 0.75, 8, 0xffdf8b);
+    this.banner = new Label(this.bannerGroup, WINNER_BANNER_Y, 0.75, VERTICAL_WIDTH - 0.6, 0xffdf8b);
     const confettiGeometry = new THREE.OctahedronGeometry(0.1);
     for (let i = 0; i < 36; i++) {
       const particle = new THREE.Mesh(confettiGeometry, new THREE.MeshBasicMaterial({ color: i % 2 ? COLORS[0] : COLORS[1] }));
@@ -354,29 +364,36 @@ export class CompetitionScene {
     this.rims.forEach((rim) => rim.scale.set(this.frameWidth + 0.02, 1, PILE_DEPTH + 0.02));
     this.portraits.forEach((photo, index) => {
       photo.position.x = (index === 0 ? -1 : 1) * width / 4;
+      photo.position.y = 0;
       photo.scale.set(this.frameWidth + 0.002, height + 0.002, 1);
-      this.cropPortrait(photo.material.map!);
+      this.cropPortrait(photo.material.map!, index);
       this.teams[index].position.set(photo.position.x, -(height - 16) / 2, 0);
+      this.voteOptions[index].positionAt(0, this.frameTop - this.teams[index].position.y - 1.45);
     });
     this.bannerGroup.position.y = -(height - 16) / 2;
   }
 
-  private cropPortrait(texture: THREE.Texture): void {
+  private cropPortrait(texture: THREE.Texture, index: number): void {
     const image = texture.image as {
       width: number;
       height: number;
       naturalWidth?: number;
       naturalHeight?: number;
     };
+    const name = this.competitorNames[index].trim().toLowerCase();
+    const focusX = name === 'cr7' ? 0.64 : 0.5;
+    const verticalOffset = name === 'messi' || name === 'cr7' ? 0.06 : 0;
     const crop = portraitCrop(
       image.naturalWidth || image.width,
       image.naturalHeight || image.height,
       this.frameWidth,
       this.frameHeight,
+      focusX,
+      verticalOffset,
     );
-    if (texture.wrapS !== THREE.RepeatWrapping || texture.wrapT !== THREE.RepeatWrapping) {
-      texture.wrapS = THREE.RepeatWrapping;
-      texture.wrapT = THREE.RepeatWrapping;
+    if (texture.wrapS !== THREE.ClampToEdgeWrapping || texture.wrapT !== THREE.ClampToEdgeWrapping) {
+      texture.wrapS = THREE.ClampToEdgeWrapping;
+      texture.wrapT = THREE.ClampToEdgeWrapping;
       texture.needsUpdate = true;
     }
     texture.repeat.set(crop.x, crop.y);
@@ -385,7 +402,7 @@ export class CompetitionScene {
 
   setPortrait(index: number, texture: THREE.Texture): void {
     const material = this.portraits[index].material;
-    this.cropPortrait(texture);
+    this.cropPortrait(texture, index);
     material.map?.dispose();
     material.map = texture;
     material.needsUpdate = true;
@@ -449,10 +466,10 @@ export class CompetitionScene {
     this.celebration.forEach((particle) => {
       gsap.killTweensOf(particle.position);
       particle.visible = true;
-      particle.position.set(0, -0.3, 2);
+      particle.position.set(0, WINNER_BANNER_Y, 2);
       gsap.to(particle.position, {
-        x: (Math.random() - 0.5) * 8,
-        y: -0.3 + Math.random() * 5,
+        x: (Math.random() - 0.5) * this.frameWidth * 2,
+        y: WINNER_BANNER_Y + Math.random() * 2.2,
         z: Math.random() * 2,
         duration: 1.2 + Math.random(),
         ease: 'power2.out',

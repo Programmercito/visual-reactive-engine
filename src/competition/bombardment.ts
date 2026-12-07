@@ -8,24 +8,27 @@ export function bombTexture(attacker: number): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 128;
   const ctx = canvas.getContext('2d')!;
+
   ctx.strokeStyle = '#d7b87b';
   ctx.lineWidth = 7;
+  ctx.lineCap = 'round';
   ctx.beginPath();
-  ctx.moveTo(64, 29);
-  ctx.quadraticCurveTo(64, 10, 81, 10);
+  ctx.moveTo(64, 32);
+  ctx.quadraticCurveTo(62, 12, 81, 13);
   ctx.stroke();
   ctx.fillStyle = '#ffd34d';
   ctx.beginPath();
-  ctx.arc(82, 10, 8, 0, Math.PI * 2);
+  ctx.arc(82, 13, 8, 0, Math.PI * 2);
   ctx.fill();
-  const gradient = ctx.createRadialGradient(45, 50, 2, 64, 77, 48);
-  gradient.addColorStop(0, attacker === 0 ? '#99f2ff' : '#ffc4d4');
-  gradient.addColorStop(0.38, attacker === 0 ? '#1599c5' : '#d72f62');
-  gradient.addColorStop(1, '#10131d');
-  ctx.fillStyle = gradient;
+
+  ctx.fillStyle = attacker === 0 ? '#20bce8' : '#f34f80';
   ctx.beginPath();
   ctx.arc(64, 77, 48, 0, Math.PI * 2);
   ctx.fill();
+  ctx.strokeStyle = attacker === 0 ? '#075b75' : '#8d2145';
+  ctx.lineWidth = 4;
+  ctx.stroke();
+
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   return texture;

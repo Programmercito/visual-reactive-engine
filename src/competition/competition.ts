@@ -49,10 +49,6 @@ export class Competition {
     this.visual.resize(camera);
   }
 
-  name(index: number): string {
-    return this.match.config.names[index];
-  }
-
   vote(text: string, repetitions = 1, simulated = false): void {
     if (this.frozen) return;
     const matched = this.match.matchText(text);

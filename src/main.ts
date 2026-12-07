@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import gsap from 'gsap';
 import { createScene } from './core/scene';
-import { createCamera, updateCameraOnResize, VERTICAL_WIDTH } from './core/camera';
+import { createCamera, updateCameraOnResize, OUTPUT_HEIGHT, OUTPUT_WIDTH, VERTICAL_WIDTH } from './core/camera';
 import { createRenderer } from './core/renderer';
 import { AnimationEngine } from './core/animation-engine';
 import { EventManager, type VisualAction } from './api/events';
@@ -42,7 +42,7 @@ const visualQueue = new VisualQueue(scene, engine, (action) => {
   speechQueue.add(spokenText);
 });
 const speechToggle = document.getElementById('speech-toggle') as HTMLButtonElement;
-const competitors: [string, string] = [import.meta.env.VITE_COMPETITOR_1 ?? 'Lucifer', import.meta.env.VITE_COMPETITOR_2 ?? 'Jesus'];
+const competitors: [string, string] = [import.meta.env.VITE_COMPETITOR_1 ?? 'Messi', import.meta.env.VITE_COMPETITOR_2 ?? 'CR7'];
 const competition = isCompetition ? new Competition({
   names: competitors,
   target: Number(import.meta.env.VITE_COMPETITION_TARGET ?? 5000),
@@ -82,12 +82,19 @@ if (competition) {
 
 // ---- Resize ----
 function onResize() {
+  const app = document.getElementById('app')!;
+  const aspect = OUTPUT_WIDTH / OUTPUT_HEIGHT;
+  const previewScale = Math.min(
+    1,
+    window.innerWidth / OUTPUT_WIDTH,
+    window.innerHeight / OUTPUT_HEIGHT,
+  );
+  app.style.transform = `translate(-50%, -50%) scale(${previewScale})`;
+  renderer.setPixelRatio(1);
+  renderer.setSize(OUTPUT_WIDTH, OUTPUT_HEIGHT, false);
+  canvas.style.width = '';
+  canvas.style.height = '';
   if (competition) {
-    const app = document.getElementById('app')!;
-    const aspect = app.clientWidth / app.clientHeight;
-    renderer.setSize(540, Math.round(540 / aspect), false);
-    canvas.style.width = '';
-    canvas.style.height = '';
     camera.left = -VERTICAL_WIDTH / 2;
     camera.right = VERTICAL_WIDTH / 2;
     camera.top = VERTICAL_WIDTH / (2 * aspect);
@@ -95,8 +102,7 @@ function onResize() {
     camera.updateProjectionMatrix();
     competition.resize(camera);
   } else {
-    renderer.setSize(window.innerWidth, window.innerHeight);
-    updateCameraOnResize(camera, window.innerWidth / window.innerHeight);
+    updateCameraOnResize(camera, aspect);
   }
 }
 window.addEventListener('resize', onResize);
@@ -169,7 +175,7 @@ if (params.has('demo')) {
   let i = 0;
   const run = () => {
     if (competition) {
-      events.emit({ type: 'text', text: `¡Vamos ${competition.name(i)}!`, duration: 5 });
+      events.emit({ type: 'text', text: i === 0 ? 'A' : 'B', duration: 5 });
       i = (i + 1) % 2;
     } else {
       events.emit(demos[i]);

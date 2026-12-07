@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 
-export const VERTICAL_WIDTH = 9;
+export const OUTPUT_WIDTH = 890;
+export const OUTPUT_HEIGHT = 1920;
 export const VERTICAL_HEIGHT = 16;
+export const VERTICAL_WIDTH = VERTICAL_HEIGHT * OUTPUT_WIDTH / OUTPUT_HEIGHT;
 
 export function createCamera(aspect: number): THREE.OrthographicCamera {
-  // Vertical 9:16 framing. The camera frustum scales so content always fits
+  // Vertical 890:1920 framing. The camera frustum scales so content always fits
   // the shortest axis (width on desktop, height on mobile).
   const viewHeight = Math.max(VERTICAL_HEIGHT, VERTICAL_WIDTH / aspect);
   const viewWidth = viewHeight * aspect;

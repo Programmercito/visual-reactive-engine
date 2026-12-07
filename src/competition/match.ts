@@ -9,17 +9,27 @@ export type MatchResult = {
   winner: 0 | 1 | 'tie' | null;
 };
 
-export function portraitCrop(imageWidth: number, imageHeight: number, frameWidth: number, frameHeight: number) {
+export function portraitCrop(
+  imageWidth: number,
+  imageHeight: number,
+  frameWidth: number,
+  frameHeight: number,
+  focusX = 0.5,
+  verticalOffset = 0,
+) {
   const imageAspect = imageWidth / imageHeight;
   const frameAspect = frameWidth / frameHeight;
-  const x = Math.min(1, frameAspect / imageAspect) * 0.8;
-  const y = Math.min(1, imageAspect / frameAspect) * 0.8;
-  return { x, y, offsetX: (1 - x) / 2, offsetY: 1 - y };
+  const x = Math.min(1, frameAspect / imageAspect);
+  const y = Math.min(1, imageAspect / frameAspect);
+  const offsetX = focusX - x / 2;
+  return { x, y, offsetX, offsetY: 1 - y + verticalOffset };
 }
 
 export function portraitForCompetitor(name: string, configured: string | undefined): string {
   if (configured?.trim()) return configured.trim();
   switch (name.trim().toLowerCase()) {
+    case 'messi': return '/assets/images/messi-thinking-meme.jpg';
+    case 'cr7': return '/assets/images/cr7-siuuu-meme.jpg';
     case 'lucifer': return '/assets/images/lucifer.jpg';
     case 'jesus': return '/assets/images/jesus.webp';
     default: return '';
@@ -88,9 +98,8 @@ export function validateConfig(config: MatchConfig): string | null {
   return null;
 }
 
-function containsName(text: string, name: string): boolean {
-  const escaped = normalize(name.trim()).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return new RegExp(`(?<![\\p{L}\\p{N}_])${escaped}(?![\\p{L}\\p{N}_])`, 'u').test(normalize(text));
+function normalizeVote(text: string): string {
+  return text.toLowerCase().replace(/^[\p{P}\p{S}\s]+|[\p{P}\p{S}\s]+$/gu, '').trim();
 }
 
 const MIN_VOTES_PER_TICK = 1;
@@ -118,9 +127,10 @@ export class Match {
   }
 
   matchText(text: string): [boolean, boolean] {
+    const choice = normalizeVote(text);
     return [
-      containsName(text, this.config.names[0]),
-      containsName(text, this.config.names[1]),
+      choice === 'a',
+      choice === 'b',
     ];
   }
 
