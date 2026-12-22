@@ -36,7 +36,13 @@ Levanta un servidor WebSocket + HTTP en `ws://localhost:8787` / `http://localhos
 
 Abre `http://localhost:5173/?mode=competition` para iniciar una batalla, o `?mode=classic` para usar los regalos y mensajes habituales. En competencia solo cuentan los votos `A` y `B` (sin distinguir mayúsculas; se admite puntuación alrededor). Las letras grandes sobre cada lado indican la opción; los nombres configurados siguen apareciendo en pantalla. El parámetro de la URL tiene prioridad sobre `.env`. Añade `&demo` para simular votos.
 
-Para jugar con bombas, usa `?mode=competition_bombs` o `VITE_APP_MODE=competition_bombs` y configura `APP_MODE=competition_bombs` en `gift-logic-api`. La lógica mantiene los votos A/B y añade los nuevos seguidores; seguidores y regalos aparecen centrados con texto y emojis. Cada diamante se guarda para el siguiente voto válido de quien lo envió y equivale a 3 bombitas para el lado elegido (`A` o `B`); una rosa de 1 diamante equivale a 3. No se reparten entre los dos. Cada voto deja caer una bomba sobre la base del rival. Una única barra compartida muestra el avance del líder; la voz anuncia al llegar a 1000 y 2000 votos, y cuando falten 500, 300, 200 y 100. Al ganar, la foto cubierta explota en pedazos con destello, chispas y sonido. Un empate no destruye ninguna foto.
+Para jugar con bombas, usa `?mode=competition_bombs` o `VITE_APP_MODE=competition_bombs` y configura `APP_MODE=competition_bombs` en `gift-logic-api`. La carrera mantiene los votos A/B hasta la meta configurada en `VITE_COMPETITION_TARGET` (3000 por defecto en este modo). Cada voto lanza una bomba contra la base rival.
+
+Cada 15 minutos desde que se abre la página empieza una batalla de núcleos de 90 segundos. Su marcador cuenta los votos reales recibidos durante ese intervalo, incluidas las repeticiones de regalos, pero no los votos simulados ni los bonus de daño. Gana el lado con más votos, o se anuncia empate. El resultado no termina ni reinicia la carrera principal, y los votos pendientes siguen procesándose. Si se alcanza la meta principal durante el evento, se celebra la victoria normal y el evento continúa hasta agotar sus 90 segundos.
+
+Las bases se agrietan al 20%, reciben impactos más intensos al 50% y 75%, y muestran un núcleo crítico y un jefe final cuando queda un cuarto de vida. Cada fase sacude la plataforma; al perder, la base se rompe en fragmentos y el retrato explota. Durante el evento, el reloj y su marcador se muestran en un panel oscuro con borde. El inicio y el resultado incluyen rayos, ondas expansivas y partículas.
+
+Los diamantes se guardan para el próximo voto válido de quien los envió y conservan la conversión de 1 diamante = 3 bombitas. Un crédito de regalo de 10–49 diamantes carga un escudo que absorbe hasta 5% de la vida de una base; 50 o más activa una megabomba que añade 2% de daño. Cada grupo de cinco votos consecutivos reales del mismo lado suma un punto de daño adicional. Si un lado va al menos 20% de la meta atrás, cada combo suyo añade además 0,5% de daño. Las voces anuncian los hitos de votos y los eventos del chat. Cada 1,5–2 minutos sale un evento sorpresa: el primero que escribe `evento 1` o `evento 2` en 20 segundos elige la caja (si nadie escribe, elige el juego) y después se revela un efecto al azar: un lado gana o pierde puntos, o ambos ganan o pierden. La cantidad es un sexto de la meta (500 con meta 3000), recortada si el marcador no puede bajar de 0 o pasar la meta.
 
 Son modos independientes: la competencia cuenta votos A/B y el modo clásico conserva las animaciones de mensajes y regalos. Ambos mantienen el borde; en competencia se ajusta a los bordes de la pantalla.
 
@@ -47,22 +53,15 @@ VITE_APP_MODE=competition
 VITE_COMPETITOR_1=Messi
 VITE_COMPETITOR_2=CR7
 VITE_COMPETITION_TARGET=5000
-VITE_COMPETITOR_1_IMAGE=/assets/images/messi-pessi-hd.jpg
-VITE_COMPETITOR_2_IMAGE=/assets/images/cr7-front-hd.jpg
+VITE_COMPETITOR_1_IMAGE=/assets/images/messi-hero.jpg
+VITE_COMPETITOR_2_IMAGE=/assets/images/cr7-hero.jpg
 ```
 
-Reinicia Vite y recarga el navegador después de cambiar `.env`; en producción estas variables se fijan al hacer el build. Messi usa el meme de Pessi viejito y CR7 una foto deportiva normal. Puedes reemplazarlas configurando otras rutas o URLs. Verifica los permisos de las imágenes antes de distribuir o monetizar la transmisión.
+Reinicia Vite y recarga el navegador después de cambiar `.env`; en producción estas variables se fijan al hacer el build. Puedes reemplazar las fotos configurando otras rutas o URLs. Verifica los permisos de las imágenes antes de distribuir o monetizar la transmisión.
 
-Fuentes de las imágenes configuradas:
+Las fotos por defecto vienen de Wikimedia Commons; los autores y licencias, que hay que acreditar, están en [`public/assets/images/ATTRIBUTION.txt`](public/assets/images/ATTRIBUTION.txt).
 
-- Messi: imagen del meme Pessi en [Know Your Meme](https://knowyourmeme.com/memes/pessi), usada a pantalla completa.
-- CR7: [foto oficial de The White House](https://commons.wikimedia.org/wiki/File:President_Donald_Trump_meets_with_Cristiano_Ronaldo_in_the_Oval_Office_(54933344262).jpg), recortada para mostrar a CR7. Fuente: Daniel Torok / The White House.
-
-Los retratos deportivos anteriores de Messi y CR7 se conservan como ejemplos en `public/assets/images/`:
-
-- Messi: [Hossein Zohrevand / Tasnim News Agency, Lionel Messi, 2022](https://commons.wikimedia.org/wiki/File:Lionel-Messi-Argentina-2022-FIFA-World-Cup.jpg), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); recortada en pantalla y sin la marca de agua original.
-
-Las fotos llenan cada mitad de la pantalla y se recortan para cubrirla; los textos y los bloques se renderizan sobre ellas en 3D. El lienzo sigue siendo transparente fuera de las imágenes o donde estas tengan transparencia. Por cada voto cae un cubo sobre la base; los cubos chocan y pueden caerse sin afectar al marcador. Si llegan muchos votos juntos, los cubos aparecen progresivamente. La victoria se celebra cuando los marcadores visibles terminan de alcanzar los votos recibidos; después comienza una nueva ronda.
+Las fotos llenan cada mitad de la pantalla y se recortan para cubrirla. El marcador muestra el puntaje real, el mismo que usan la voz, los eventos y la victoria. Por cada voto cae además un cubo sobre la base, solo como decoración; si llegan muchos votos juntos, los cubos siguen apareciendo después de que sube el número.
 Para mantener la fluidez con muchos votos, los cubos acumulados dejan de simularse individualmente y permanecen visibles; los nuevos cubos siguen chocando con la pila.
 Al iniciar una ronda, las bases están vacías: el primer cubo aparece al llegar el primer voto.
 

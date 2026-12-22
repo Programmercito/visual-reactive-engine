@@ -6,6 +6,7 @@ export interface APIEvent {
     | 'show-image'
     | 'particles'
     | 'text'
+    | 'event-vote'
     | 'follow'
     | 'gift'
     | 'explosion'
@@ -21,6 +22,8 @@ export interface APIEvent {
   count?: number;
   repetitions?: number;
   diamonds?: number | null | '';
+  powerup?: string;
+  choice?: number;
   mode?: string;
   duration?: number;
   x?: number;
@@ -34,7 +37,8 @@ export type VisualAction =
   | { type: 'spawn'; asset: string; animation?: string; duration: number }
   | { type: 'show-image'; image: string; duration: number; x?: number; y?: number; scale?: number }
   | { type: 'particles'; preset: string; x?: number; y?: number; duration: number }
-  | { type: 'text'; text: string; sender?: string; mode?: string; repetitions?: number; simulated?: boolean; duration: number }
+  | { type: 'text'; text: string; sender?: string; mode?: string; repetitions?: number; simulated?: boolean; powerup?: 'shield' | 'mega'; duration: number }
+  | { type: 'event-vote'; sender: string; choice: 1 | 2 }
   | { type: 'follow'; sender: string; duration: number }
   | { type: 'gift'; sender?: string; gift: string; count: number; diamonds?: number; duration: number }
   | { type: 'explosion'; x?: number; y?: number; preset?: string; duration: number }
@@ -106,8 +110,15 @@ export class EventManager {
           mode: event.mode,
           repetitions: normalizeRepetitions(event.repetitions),
           simulated: event.simulated === true,
+          powerup: event.powerup === 'shield' || event.powerup === 'mega' ? event.powerup : undefined,
           duration,
         };
+
+      case 'event-vote': {
+        const sender = typeof event.sender === 'string' ? event.sender.trim().slice(0, 64) : '';
+        if (!sender || (event.choice !== 1 && event.choice !== 2)) return null;
+        return { type: 'event-vote', sender, choice: event.choice };
+      }
 
       case 'follow': {
         const sender = typeof event.sender === 'string' ? event.sender.trim().slice(0, 64) : '';

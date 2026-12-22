@@ -6,6 +6,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
     <title>Visual Reactive Engine</title>
     <style>
+      @font-face {
+        font-family: 'Oswald';
+        src: url('/fonts/oswald-bold.woff2') format('woff2');
+        font-weight: 700;
+        font-display: swap;
+      }
       html, body {
         margin: 0;
         padding: 0;
@@ -45,6 +51,8 @@
         transform: translate(-50%, -50%);
         width: 890px;
         height: 1920px;
+        /* Behind the loser's shattered portrait; transparent would show white in a window capture. */
+        background: #05070f;
       }
       #app.competition-mode #frame {
         top: 0;
@@ -74,21 +82,24 @@
       }
       .center-alert {
         position: absolute;
-        top: 50%;
+        /* Below the players' faces and the final boss, above the health rows. */
+        top: 60%;
         left: 50%;
         z-index: 5;
         box-sizing: border-box;
         width: max-content;
         max-width: min(86vw, 48vh);
-        padding: 22px 30px;
-        border: 2px solid rgba(255, 255, 255, 0.75);
-        border-radius: 24px;
+        padding: 14px 30px 18px;
+        border-top: 4px solid #ffdf8b;
+        border-bottom: 4px solid #ffdf8b;
+        border-radius: 16px;
         color: #fff;
-        background: linear-gradient(135deg, rgba(20, 13, 55, 0.96), rgba(0, 94, 135, 0.94));
-        box-shadow: 0 12px 50px rgba(0, 0, 0, 0.65), 0 0 32px rgba(48, 207, 255, 0.45);
-        font: 900 clamp(28px, 5vw, 58px)/1.15 system-ui, sans-serif;
+        background: rgba(5, 9, 20, 0.9);
+        box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6);
+        font: 700 clamp(28px, 5vw, 46px)/1.25 'Oswald', system-ui, sans-serif;
+        letter-spacing: 0.01em;
         text-align: center;
-        text-shadow: 0 3px 14px rgba(0, 0, 0, 0.9);
+        text-wrap: balance;
         overflow-wrap: anywhere;
         opacity: 0;
         pointer-events: none;
@@ -98,6 +109,105 @@
       .center-alert--visible {
         opacity: 1;
         transform: translate(-50%, -50%) scale(1);
+      }
+      .competition-mode .center-alert {
+        max-width: 86%;
+        font-size: 46px;
+      }
+      .event-show {
+        position: absolute;
+        inset: 0;
+        z-index: 8;
+        overflow: hidden;
+        color: #fff;
+        text-align: center;
+        font-family: 'Oswald', system-ui, sans-serif;
+        font-weight: 700;
+        text-shadow: 0 6px 18px rgba(0, 0, 0, 0.85);
+      }
+      .event-poll {
+        position: absolute;
+        top: 46%;
+        left: 50px;
+        right: 50px;
+        padding: 22px 20px 26px;
+        border: 5px solid #ffdf8b;
+        border-radius: 34px;
+        background: rgba(20, 8, 48, 0.93);
+        box-shadow: 0 0 60px rgba(255, 223, 139, 0.55);
+      }
+      .event-poll-title { font-size: 64px; color: #ffdf8b; }
+      .event-boxes { display: flex; justify-content: space-around; margin: 14px 0; }
+      .event-box {
+        width: 310px;
+        padding: 6px 0 16px;
+        border: 4px solid rgba(255, 255, 255, 0.85);
+        border-radius: 28px;
+        background: linear-gradient(160deg, #7b2ff7, #f107a3);
+      }
+      .event-mystery { font-size: 150px; line-height: 1.25; }
+      .event-command { font-size: 52px; }
+      .event-poll-hint { font-size: 40px; }
+      .event-timer {
+        height: 14px;
+        margin-top: 14px;
+        border-radius: 999px;
+        background: #ffdf8b;
+        transform-origin: left;
+        animation: countdown linear forwards;
+      }
+      @keyframes countdown {
+        to { transform: scaleX(0); }
+      }
+      .event-backdrop { position: absolute; inset: 0; background: rgba(4, 2, 18, 0.82); }
+      .event-backdrop--light { background: rgba(4, 2, 18, 0.58); }
+      .event-rays {
+        position: absolute;
+        top: calc(48% - 1100px);
+        left: calc(50% - 1100px);
+        width: 2200px;
+        height: 2200px;
+        background: repeating-conic-gradient(rgba(255, 223, 139, 0.22) 0 8deg, transparent 8deg 20deg);
+        mask-image: radial-gradient(circle, #000 12%, transparent 62%);
+      }
+      .event-chooser { position: absolute; top: 24%; left: 30px; right: 30px; font-size: 68px; overflow-wrap: anywhere; }
+      .event-card {
+        position: absolute;
+        top: 36%;
+        left: calc(50% - 230px);
+        width: 460px;
+        padding: 30px 0 20px;
+        border: 8px solid #ffdf8b;
+        border-radius: 48px;
+        background: linear-gradient(160deg, #7b2ff7, #f107a3);
+        box-shadow: 0 0 90px rgba(255, 223, 139, 0.8);
+      }
+      .event-card-label { font-size: 76px; }
+      .event-card-number { font-size: 290px; line-height: 1.15; }
+      .event-flash { position: absolute; inset: 0; background: #fff; }
+      .event-title { position: absolute; top: 22%; left: 20px; right: 20px; font-size: 96px; color: #ffdf8b; }
+      .event-team { position: absolute; top: 38%; width: 50%; }
+      .event-team--0 { left: 0; }
+      .event-team--1 { left: 50%; }
+      .event-team-name { font-size: 84px; }
+      .event-team-points { font-size: 165px; line-height: 1.3; }
+      .event-team-verb { font-size: 80px; }
+      .event-team--gain .event-team-points, .event-team--gain .event-team-verb { color: #4dff91; }
+      .event-team--loss .event-team-points, .event-team--loss .event-team-verb { color: #ff3b55; }
+      .event-spark { position: absolute; width: 18px; height: 46px; border-radius: 9px; }
+      .event-spark--gain { background: #4dff91; box-shadow: 0 0 22px #4dff91; }
+      .event-spark--loss { background: #ff3b55; box-shadow: 0 0 22px #ff3b55; }
+      .sound-hint {
+        position: absolute;
+        top: 66%;
+        left: 50%;
+        transform: translateX(-50%);
+        white-space: nowrap;
+        padding: 10px 22px;
+        border-radius: 999px;
+        color: #ffdf8b;
+        background: rgba(0, 0, 0, 0.75);
+        font: 700 28px 'Oswald', system-ui, sans-serif;
       }
     </style>
   </head>

@@ -20,16 +20,19 @@ export function portraitCrop(
   const imageAspect = imageWidth / imageHeight;
   const frameAspect = frameWidth / frameHeight;
   const x = Math.min(1, frameAspect / imageAspect);
-  const y = Math.min(1, imageAspect / frameAspect);
+  const baseY = Math.min(1, imageAspect / frameAspect);
+  const verticalCrop = Math.min(Math.abs(verticalOffset), Math.max(0, baseY - 0.1));
+  const y = baseY - verticalCrop;
   const offsetX = focusX - x / 2;
-  return { x, y, offsetX, offsetY: 1 - y + verticalOffset };
+  const offsetY = verticalOffset > 0 ? 1 - y : verticalOffset < 0 ? 0 : 1 - y;
+  return { x, y, offsetX, offsetY };
 }
 
 export function portraitForCompetitor(name: string, configured: string | undefined): string {
   if (configured?.trim()) return configured.trim();
   switch (name.trim().toLowerCase()) {
-    case 'messi': return '/assets/images/messi-thinking-meme.jpg';
-    case 'cr7': return '/assets/images/cr7-siuuu-meme.jpg';
+    case 'messi': return '/assets/images/messi-hero.jpg';
+    case 'cr7': return '/assets/images/cr7-hero.jpg';
     case 'lucifer': return '/assets/images/lucifer.jpg';
     case 'jesus': return '/assets/images/jesus.webp';
     default: return '';
@@ -110,6 +113,46 @@ export function votesPerTick(queued: number): number {
   return Math.min(queued, MAX_VOTES_PER_TICK, Math.max(MIN_VOTES_PER_TICK, Math.ceil(queued / 10)));
 }
 
+export const VOTES_PER_COMBO = 5;
+
+export type VoteStreak = {
+  side: 0 | 1 | null;
+  count: number;
+};
+
+export function addVoteStreak(
+  streak: VoteStreak,
+  side: 0 | 1,
+  repetitions: number,
+): { streak: VoteStreak; comboSize: number } {
+  if (!Number.isSafeInteger(repetitions) || repetitions <= 0) {
+    return { streak, comboSize: 0 };
+  }
+
+  const previousCount = streak.side === side ? streak.count : 0;
+  const total = Math.min(Number.MAX_SAFE_INTEGER, previousCount + repetitions);
+  const comboSize = Math.floor(total / VOTES_PER_COMBO) * VOTES_PER_COMBO;
+  return {
+    streak: { side, count: total % VOTES_PER_COMBO },
+    comboSize,
+  };
+}
+
+export function absorbDamage(incoming: number, shield: number): {
+  damage: number;
+  absorbed: number;
+  shieldRemaining: number;
+} {
+  const attack = Math.max(0, Math.floor(incoming));
+  const capacity = Math.max(0, Math.floor(shield));
+  const absorbed = Math.min(attack, capacity);
+  return {
+    damage: attack - absorbed,
+    absorbed,
+    shieldRemaining: capacity - absorbed,
+  };
+}
+
 export class Match {
   private scores: [number, number] = [0, 0];
   readonly config: MatchConfig;
@@ -139,12 +182,20 @@ export class Match {
   }
 
   voteCounts(counts: [number, number], matched: [boolean, boolean] = [counts[0] > 0, counts[1] > 0]): MatchResult {
-    this.scores[0] = Math.min(this.config.target, this.scores[0] + counts[0]);
-    this.scores[1] = Math.min(this.config.target, this.scores[1] + counts[1]);
+    this.scores[0] = Math.max(0, Math.min(this.config.target, this.scores[0] + counts[0]));
+    this.scores[1] = Math.max(0, Math.min(this.config.target, this.scores[1] + counts[1]));
     const scores: [number, number] = [...this.scores];
     const reached = scores.map((score) => score >= this.config.target);
     const winner = reached[0] && reached[1] ? 'tie' : reached[0] ? 0 : reached[1] ? 1 : null;
     if (winner !== null) this.scores = [0, 0];
     return { matched, scores, winner };
+  }
+
+  snapshot(): [number, number] {
+    return [...this.scores];
+  }
+
+  reset(): void {
+    this.scores = [0, 0];
   }
 }

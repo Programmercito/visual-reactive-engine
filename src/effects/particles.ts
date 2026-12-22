@@ -13,6 +13,30 @@ export interface ParticleOptions {
   maxY?: number;
 }
 
+let cachedParticleTexture: THREE.DataTexture | null = null;
+function getParticleTexture(): THREE.DataTexture {
+  if (cachedParticleTexture) return cachedParticleTexture;
+  const size = 64;
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const dx = (x + 0.5) / size * 2 - 1;
+      const dy = (y + 0.5) / size * 2 - 1;
+      const dist = Math.hypot(dx, dy);
+      const alpha = Math.max(0, 1 - dist);
+      const core = Math.pow(alpha, 1.6);
+      const offset = (y * size + x) * 4;
+      data[offset] = 255;
+      data[offset + 1] = 255;
+      data[offset + 2] = 255;
+      data[offset + 3] = Math.round(core * 255);
+    }
+  }
+  cachedParticleTexture = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+  cachedParticleTexture.needsUpdate = true;
+  return cachedParticleTexture;
+}
+
 export class ParticleEffect {
   public mesh: THREE.Points;
   private alive = true;
@@ -68,7 +92,8 @@ export class ParticleEffect {
     this.geometry.setAttribute('size', new THREE.BufferAttribute(sizes, 1));
 
     const material = new THREE.PointsMaterial({
-      size: 0.15,
+      size: options.preset.includes('big') ? 0.28 : 0.22,
+      map: getParticleTexture(),
       vertexColors: true,
       transparent: true,
       opacity: 1,

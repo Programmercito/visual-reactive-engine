@@ -93,6 +93,224 @@ export class Bombardment {
     });
   }
 
+  playCombo(attacker: number, comboCount: number): void {
+    const target = this.portraits[1 - attacker];
+    const color = attacker === 0 ? 0x30cfff : 0xff5a87;
+    this.spawnShockwave(target.position.x, -3.2, color, 2.6 + Math.min(comboCount, 4) * 0.4, 0.7);
+    this.spawnLaserColumn(target.position.x, -3.2, color, 4.5, 0.55);
+    this.addParticleBurst(
+      target.position.x,
+      -3.2,
+      comboCount >= 3 ? 'big' : 'gold-explosion',
+      1.4,
+      1.2 + Math.min(comboCount, 4) * 0.16,
+    );
+    this.playExplosion();
+  }
+
+  playShield(side: number): void {
+    const x = this.portraits[side].position.x;
+    const color = side === 0 ? 0x54ddff : 0xff7aa3;
+    const group = new THREE.Group();
+    group.position.set(x, -3.25, 2.4);
+
+    const dome = new THREE.Mesh(
+      new THREE.SphereGeometry(1.15, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.55),
+      new THREE.MeshBasicMaterial({
+        color,
+        wireframe: true,
+        transparent: true,
+        opacity: 0.85,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }),
+    );
+    dome.scale.set(1.35, 0.9, 1);
+
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(1.45, 0.06, 10, 48),
+      new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.95,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }),
+    );
+    ring.scale.set(1, 0.45, 1);
+
+    group.add(dome, ring);
+    this.scene.add(group);
+    this.spawnShockwave(x, -3.25, color, 2.8, 0.65);
+
+    gsap.to(dome.rotation, { y: Math.PI * 1.5, duration: 2.2, ease: 'power1.out' });
+    gsap.to(group.scale, { x: 1.25, y: 1.25, z: 1.25, duration: 2.2, ease: 'power2.out' });
+    gsap.to([dome.material, ring.material], {
+      opacity: 0,
+      duration: 2.2,
+      ease: 'power1.in',
+      onComplete: () => {
+        this.scene.remove(group);
+        dome.geometry.dispose();
+        dome.material.dispose();
+        ring.geometry.dispose();
+        ring.material.dispose();
+      },
+    });
+  }
+
+  playMegaBomb(attacker: number): void {
+    const target = this.portraits[1 - attacker];
+    const color = attacker === 0 ? 0x30cfff : 0xff5a87;
+    this.spawnLaserColumn(target.position.x, -1.2, 0xffe066, 11, 0.75);
+    this.spawnShockwave(target.position.x, -3.2, color, 3.8, 0.85);
+    this.spawnShockwave(target.position.x, -3.2, 0xffaa00, 4.6, 0.95);
+    this.addParticleBurst(target.position.x, -3.2, 'big', 2, 2.2);
+    this.playExplosion();
+  }
+
+  playComeback(attacker: number): void {
+    const target = this.portraits[1 - attacker];
+    this.spawnLaserColumn(target.position.x, -1.8, 0xff3d53, 9, 0.7);
+    this.spawnShockwave(target.position.x, -3.2, 0xffdf8b, 3.6, 0.8);
+    this.addParticleBurst(target.position.x, -3.2, 'big', 1.8, 1.9);
+    this.playExplosion();
+  }
+
+  playDamageStage(side: number, stage: number): void {
+    const x = this.portraits[side].position.x;
+    const stageColor = stage === 1 ? 0xffb13b : stage === 2 ? 0xff5c43 : 0xff1e42;
+    this.spawnShockwave(x, -3.35, stageColor, 2.2 + stage * 0.8, 0.65 + stage * 0.12);
+    if (stage >= 2) {
+      this.spawnLaserColumn(x, -2.2, stageColor, 6 + stage * 2, 0.65);
+    }
+    if (stage >= 3) {
+      this.startBlast(x);
+      this.addParticleBurst(x, -3.2, 'big', 2, 2.2);
+      this.playExplosion();
+      return;
+    }
+    const burstCount = stage === 1 ? 2 : 3;
+    const preset = stage >= 2 ? 'big' : 'gold-explosion';
+    for (let index = 0; index < burstCount; index++) {
+      const offset = (index - (burstCount - 1) / 2) * 0.65;
+      this.addParticleBurst(x + offset, -3.35, preset, 1.5, 1.2 + stage * 0.4);
+    }
+    this.playExplosion();
+  }
+
+  playShieldImpact(side: number): void {
+    const x = this.portraits[side].position.x;
+    const color = side === 0 ? 0x54ddff : 0xff7aa3;
+    this.spawnShockwave(x, -3.4, color, 2.3, 0.45);
+    this.addParticleBurst(x, -3.4, 'gold-explosion', 0.9, 1.5);
+  }
+
+  playNuclearBattleStart(): void {
+    this.spawnLaserColumn(0, 0, 0xffdf8b, this.height, 1.1);
+    this.spawnShockwave(0, 0, 0xffffff, this.width * 2, 1.2);
+    this.portraits.forEach((portrait, side) => {
+      const color = side === 0 ? 0x30cfff : 0xff5a87;
+      this.spawnLaserColumn(portrait.position.x, 0, color, this.height * 0.8, 1.2);
+      this.spawnShockwave(portrait.position.x, -3.2, color, this.width, 1);
+      this.addParticleBurst(portrait.position.x, -3.2, 'big', 2, 2);
+    });
+    this.playExplosion();
+  }
+
+  playNuclearBattleFinish(winner: 0 | 1 | null): void {
+    const sides = winner === null ? [0, 1] : [winner];
+    sides.forEach((side) => {
+      const x = this.portraits[side].position.x;
+      const color = side === 0 ? 0x30cfff : 0xff5a87;
+      this.spawnLaserColumn(x, 0, color, this.height * 0.8, 1);
+      this.spawnShockwave(x, -1.5, 0xffdf8b, this.width * 1.2, 1.1);
+      this.spawnShockwave(x, -1.5, color, this.width, 0.9);
+      this.addParticleBurst(x, -1.5, 'big', 2, 2.2);
+    });
+    this.playExplosion();
+  }
+
+  // Surprise event: gold and green on whoever gains, red on whoever loses.
+  playEventImpact(side: number, gain: boolean): void {
+    const x = this.portraits[side].position.x;
+    const color = gain ? 0x4dff91 : 0xff2d4b;
+    this.spawnLaserColumn(x, 0, color, this.height, 1.6);
+    this.spawnShockwave(x, -0.5, color, 4.2, 1.3);
+    this.spawnShockwave(x, -0.5, gain ? 0xffdf8b : 0xff8a00, 5.5, 1.7);
+    for (const y of [2.5, -0.5, -3.2]) this.addParticleBurst(x, y, 'big', 2, 2.4);
+    this.playExplosion();
+  }
+
+  private spawnShockwave(x: number, y: number, color: number, maxScale: number, duration: number): void {
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.78, 1, 56),
+      new THREE.MeshBasicMaterial({
+        color,
+        transparent: true,
+        opacity: 0.95,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }),
+    );
+    ring.position.set(x, y, 2.85);
+    ring.scale.setScalar(0.18);
+    this.scene.add(ring);
+    gsap.to(ring.scale, { x: maxScale, y: maxScale, duration, ease: 'power3.out' });
+    gsap.to(ring.material, {
+      opacity: 0,
+      duration,
+      ease: 'power2.in',
+      onComplete: () => {
+        this.scene.remove(ring);
+        ring.geometry.dispose();
+        ring.material.dispose();
+      },
+    });
+  }
+
+  private spawnLaserColumn(x: number, y: number, color: number, height: number, duration: number): void {
+    const beam = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.85, height),
+      new THREE.MeshBasicMaterial({
+        color,
+        transparent: true,
+        opacity: 0.9,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }),
+    );
+    beam.position.set(x, y, 2.75);
+    beam.scale.set(0.15, 1, 1);
+    this.scene.add(beam);
+    gsap.to(beam.scale, { x: 2.1, duration: duration * 0.45, ease: 'power2.out' });
+    gsap.to(beam.material, {
+      opacity: 0,
+      duration,
+      ease: 'power2.in',
+      onComplete: () => {
+        this.scene.remove(beam);
+        beam.geometry.dispose();
+        beam.material.dispose();
+      },
+    });
+  }
+
+  private addParticleBurst(x: number, y: number, preset: string, duration: number, speedScale: number): void {
+    const effect = new ExplosionEffect(this.scene, {
+      x,
+      y,
+      preset,
+      mode: 'gold',
+      duration,
+      speedScale,
+    });
+    this.engine.add({
+      update: (dt) => effect.update(dt),
+      dispose: () => effect.dispose(),
+    });
+  }
+
   private shatter(photo: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>): void {
     this.startBlast(photo.position.x);
     const columns = 5;
@@ -141,6 +359,8 @@ export class Bombardment {
   }
 
   private startBlast(x: number): void {
+    this.clearBlast();
+    this.explosionCleanup?.();
     const effect = new ExplosionEffect(this.scene, {
       x, y: 0, preset: 'big', mode: 'gold', duration: 1.8, speedScale: 1.5,
     });

@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
-import { Match, portraitCrop, portraitForCompetitor, leadingProgress, progressMilestoneAnnouncements, progressToTarget, validateConfig, votesPerTick } from '../src/competition/match.ts';
+import { absorbDamage, addVoteStreak, Match, portraitCrop, portraitForCompetitor, leadingProgress, progressMilestoneAnnouncements, progressToTarget, validateConfig, votesPerTick, VOTES_PER_COMBO } from '../src/competition/match.ts';
 import { EventManager } from '../src/api/events.ts';
 import { createServer } from 'vite';
 import Rapier from '@dimforge/rapier3d-compat';
@@ -9,6 +9,7 @@ import { cubeCountForVotes } from '../src/competition/cube-layout.ts';
 import { CUBE_SIZE, CubePhysics, PILE_DEPTH } from '../src/competition/cube-physics.ts';
 import { CubeSound } from '../src/competition/cube-sound.ts';
 import { WinTally } from '../src/competition/win-tally.ts';
+import { SpeechQueue } from '../src/effects/speech-queue.ts';
 import { createCamera, OUTPUT_HEIGHT, OUTPUT_WIDTH, VERTICAL_HEIGHT, VERTICAL_WIDTH } from '../src/core/camera.ts';
 import * as THREE from 'three';
 
@@ -21,6 +22,34 @@ test('encuadra la competencia en 890×1920', () => {
   assert.equal(OUTPUT_HEIGHT, 1920);
   assert.ok(Math.abs(VERTICAL_WIDTH / VERTICAL_HEIGHT - aspect) < 1e-10);
   assert.ok(Math.abs((camera.right - camera.left) / (camera.top - camera.bottom) - aspect) < 1e-10);
+});
+
+test('el aviso de bomba queda debajo de las opciones al cambiar el encuadre', async () => {
+  const server = await createServer({ configFile: false, server: { middlewareMode: true }, appType: 'custom' });
+  try {
+    const { CompetitionScene, VOTE_BADGE_SIZE } = await server.ssrLoadModule('/src/competition/competition-scene.ts');
+    // Las placas miden 1.95 veces la altura de sus mayúsculas; el aviso crece 1.22 al pulsar.
+    const minimumGap = (VOTE_BADGE_SIZE * 1.95 + 0.3 * 1.95 * 1.22) / 2;
+    const positions = [[], []];
+    const labels = (slot) => positions.map((team) => ({ positionAt: (_x, y) => { team[slot] = y; } }));
+    const visual = Object.assign(Object.create(CompetitionScene.prototype), {
+      bombardment: null, physics: [], progressGroup: new THREE.Group(),
+      finaleLabel: null, roundLabel: null, roundPanel: null, roundPanelBorder: null,
+      platforms: [], rims: [], arenaCracks: [],
+      portraits: [0, 1].map(() => new THREE.Mesh(new THREE.PlaneGeometry(), new THREE.MeshBasicMaterial())),
+      teams: [new THREE.Group(), new THREE.Group()],
+      voteOptions: labels(0), bombSenderLabels: labels(1),
+      bannerGroup: new THREE.Group(), cropPortrait() {},
+    });
+    for (const aspect of [OUTPUT_WIDTH / OUTPUT_HEIGHT, 0.3, 1]) {
+      visual.resize(createCamera(aspect));
+      for (const [voteY, senderY] of positions) {
+        assert.ok(voteY - senderY > minimumGap);
+      }
+    }
+  } finally {
+    await server.close();
+  }
 });
 
 test('el contenedor HTML de competencia conserva 890×1920', () => {
@@ -164,6 +193,20 @@ test('normaliza diamantes opcionales sin confundir cero con ausencia', () => {
   assert.deepEqual(received.map((action) => action.diamonds ?? action.count), [6, 0, 3, 3, 3]);
 });
 
+test('normaliza powerups y votos del público solo con valores admitidos', () => {
+  const events = new EventManager();
+  const received = [];
+  events.onAction((action) => received.push(action));
+  events.process({ action: 'text', sender: '@ana', text: 'A', powerup: 'shield' });
+  events.process({ action: 'text', sender: '@luis', text: 'B', powerup: 'unknown' });
+  events.process({ action: 'event-vote', sender: '@ana', choice: 1 });
+  events.process({ action: 'event-vote', sender: '@ana', choice: 3 });
+  assert.equal(received[0].powerup, 'shield');
+  assert.equal(received[1].powerup, undefined);
+  assert.deepEqual(received[2], { type: 'event-vote', sender: '@ana', choice: 1 });
+  assert.equal(received.length, 3);
+});
+
 test('rechaza diamantes inválidos en vez de contar regalos por error', () => {
   const events = new EventManager();
   const received = [];
@@ -195,6 +238,545 @@ test('un voto multiplicado solo suma al lado elegido', () => {
   const match = new Match({ names: ['Messi', 'CR7'], target: 100 });
   assert.deepEqual(match.vote('A', 50), { matched: [true, false], scores: [50, 0], winner: null });
   assert.deepEqual(match.vote('B', 25), { matched: [false, true], scores: [50, 25], winner: null });
+});
+
+test('agrupa votos consecutivos del mismo lado en combos de cinco', () => {
+  const first = addVoteStreak({ side: null, count: 0 }, 0, 3);
+  assert.deepEqual(first, { streak: { side: 0, count: 3 }, comboSize: 0 });
+
+  const second = addVoteStreak(first.streak, 0, 4);
+  assert.deepEqual(second, { streak: { side: 0, count: 2 }, comboSize: 5 });
+
+  const switched = addVoteStreak(second.streak, 1, 5);
+  assert.deepEqual(switched, { streak: { side: 1, count: 0 }, comboSize: 5 });
+  assert.equal(VOTES_PER_COMBO, 5);
+});
+
+test('el escudo absorbe daño finito sin curar la base', () => {
+  assert.deepEqual(absorbDamage(12, 5), { damage: 7, absorbed: 5, shieldRemaining: 0 });
+  assert.deepEqual(absorbDamage(3, 10), { damage: 0, absorbed: 3, shieldRemaining: 7 });
+  assert.deepEqual(absorbDamage(4, 0), { damage: 4, absorbed: 0, shieldRemaining: 0 });
+});
+
+test('un combo reporta al último votante y no cuenta la simulación', async () => {
+  const server = await createServer({ configFile: false, server: { middlewareMode: true }, appType: 'custom' });
+  try {
+    const { Competition } = await server.ssrLoadModule('/src/competition/competition.ts');
+    const senders = [];
+    const combos = [];
+    const competition = Object.assign(Object.create(Competition.prototype), {
+      match: new Match({ names: ['Messi', 'CR7'], target: 100 }),
+      queue: [0, 0],
+      simulatedQueue: [0, 0],
+      frozen: false,
+      bombs: true,
+      comboStreak: { side: null, count: 0 },
+      lastStreakSender: null,
+      previousScores: [0, 0],
+      nextSurpriseAt: Date.now() + 10_000,
+      visual: {
+        showBombSender: (side, sender) => senders.push([side, sender]),
+        showCombo: (side, size, sender) => combos.push([side, size, sender]),
+      },
+    });
+
+    competition.vote('A', 3, false, '@ana');
+    competition.vote('A', 2, false, '@beto');
+    competition.vote('B', 5, true, '@simulacion');
+    assert.deepEqual(senders, [[0, '@ana'], [0, '@beto']]);
+    assert.deepEqual(combos, [[0, 5, '@beto']]);
+    assert.deepEqual(competition.comboStreak, { side: 0, count: 0 });
+  } finally {
+    await server.close();
+  }
+});
+
+test('el primero que escribe elige la caja sorpresa y el efecto se revela después', async () => {
+  const server = await createServer({ configFile: false, server: { middlewareMode: true }, appType: 'custom' });
+  try {
+    const { Competition } = await server.ssrLoadModule('/src/competition/competition.ts');
+    const spoken = [];
+    const opened = [];
+    const revealed = [];
+    const match = new Match({ names: ['Messi', 'CR7'], target: 3000 });
+    match.voteCounts([1000, 400]);
+    const competition = Object.assign(Object.create(Competition.prototype), {
+      bombs: true,
+      match,
+      nextSurpriseAt: 0,
+      eventPollEndsAt: null,
+      eventPick: null,
+      visual: {
+        openEventPoll: (windowMs) => opened.push(windowMs),
+        revealEvent: (choice, chooser, apply) => revealed.push({ choice, chooser, apply }),
+        render() {}, playVote() {}, animateVote() {},
+      },
+      speak: (message) => spoken.push(message),
+    });
+
+    competition.maybeOpenEventPoll();
+    assert.deepEqual(opened, [20_000]);
+    assert.doesNotMatch(spoken[0], /puntos|gana|pierde/i);
+    competition.castEventVote('@Ana', 2);
+    competition.castEventVote('@beto', 1);
+    competition.maybeOpenEventPoll();
+    assert.deepEqual(revealed.map(({ choice, chooser }) => [choice, chooser]), [[2, 'Ana']]);
+    assert.deepEqual(match.snapshot(), [1000, 400]);
+
+    const { changes } = revealed[0].apply();
+    assert.ok(changes.length > 0 && changes.every(({ delta }) => delta !== 0 && Math.abs(delta) <= 500));
+    assert.notDeepEqual(match.snapshot(), [1000, 400]);
+    assert.ok(competition.nextSurpriseAt > Date.now());
+  } finally {
+    await server.close();
+  }
+});
+
+test('las sorpresas suman o restan a uno o a los dos sin salirse de cero ni de la meta', async () => {
+  const server = await createServer({ configFile: false, server: { middlewareMode: true }, appType: 'custom' });
+  try {
+    const { Competition } = await server.ssrLoadModule('/src/competition/competition.ts');
+    const match = new Match({ names: ['Messi', 'CR7'], target: 3000 });
+    const competition = Object.assign(Object.create(Competition.prototype), {
+      bombs: true,
+      match,
+      queue: [0, 0],
+      simulatedQueue: [0, 0],
+      visual: { render() {}, playVote() {}, animateVote() {} },
+      notifySurprise() {},
+      speak() {},
+    });
+
+    match.voteCounts([1200, 300]);
+    assert.deepEqual(competition.applyEvent([-1, -1]), {
+      title: '¡DOBLE IMPACTO!',
+      changes: [{ side: 0, name: 'Messi', delta: -500 }, { side: 1, name: 'CR7', delta: -300 }],
+    });
+    assert.equal(competition.applyEvent([1, 0]).title, '¡GOLPE DE SUERTE!');
+    assert.equal(competition.applyEvent([-1, 0]).title, '¡ONDA EXPANSIVA!');
+    assert.deepEqual(match.snapshot(), [700, 0]);
+
+    // With nothing to lose, only gains can come out of the box.
+    for (let i = 0; i < 40; i++) {
+      match.reset();
+      assert.ok(competition.resolveEvent().changes.every(({ delta }) => delta === 500));
+    }
+
+    match.reset();
+    match.voteCounts([0, 2600]);
+    assert.equal(competition.applyEvent([0, 1]).changes[0].delta, 400);
+    assert.equal(competition.pendingWinner.winner, 1);
+  } finally {
+    await server.close();
+  }
+});
+
+test('la encuesta se lanza y se resuelve sola aunque nadie escriba', async () => {
+  const server = await createServer({ configFile: false, server: { middlewareMode: true }, appType: 'custom' });
+  try {
+    const { Competition } = await server.ssrLoadModule('/src/competition/competition.ts');
+    let opened = 0;
+    const revealed = [];
+    const competition = Object.assign(Object.create(Competition.prototype), {
+      bombs: true,
+      match: new Match({ names: ['Messi', 'CR7'], target: 3000 }),
+      frozen: false,
+      queue: [0, 0],
+      simulatedQueue: [0, 0],
+      pendingWinner: null,
+      eventPollEndsAt: null,
+      eventPick: null,
+      nextSurpriseAt: 0,
+      roundEndsAt: null,
+      nextNuclearBattleAt: Number.POSITIVE_INFINITY,
+      tally: { current: () => [0, 0] },
+      visual: {
+        renderWins() {},
+        openEventPoll: () => { opened++; },
+        revealEvent: (_choice, chooser) => revealed.push(chooser),
+      },
+      speak() {},
+    });
+
+    competition.drain();
+    assert.equal(opened, 1);
+    competition.eventPollEndsAt = 0;
+    competition.drain();
+    assert.deepEqual(revealed, [null]);
+
+    // Votes wait while the box is being opened.
+    competition.queue = [10, 0];
+    competition.drain();
+    assert.deepEqual(competition.queue, [10, 0]);
+  } finally {
+    await server.close();
+  }
+});
+
+test('el marcador muestra el puntaje real aunque las bombas sigan cayendo', async () => {
+  const server = await createServer({ configFile: false, server: { middlewareMode: true }, appType: 'custom' });
+  try {
+    const { CompetitionScene } = await server.ssrLoadModule('/src/competition/competition-scene.ts');
+    const shown = [];
+    const visual = Object.assign(Object.create(CompetitionScene.prototype), {
+      currentScores: [0, 0], shownScores: [-1, -1], competitorNames: ['', ''], destroyedBase: null,
+      showProgress: false,
+      names: [0, 1].map(() => ({ set() {} })),
+      scores: [0, 1].map((side) => ({ set: (value) => { shown[side] = value; } })),
+      physics: [0, 1].map(() => ({ remaining: 5000, setVotes() {} })),
+      updateArenaDamage() {}, updateFinalBoss() {},
+    });
+
+    visual.render(['Messi', 'CR7'], [1000, 278]);
+    assert.deepEqual(shown, ['1000', '278']);
+    assert.equal(visual.scoresSettled(), true);
+  } finally {
+    await server.close();
+  }
+});
+
+test('la voz descarta frases que esperaron demasiado en la cola', async () => {
+  const spoken = [];
+  const previous = { window: globalThis.window, utterance: globalThis.SpeechSynthesisUtterance, now: Date.now };
+  let now = 0;
+  Date.now = () => now;
+  globalThis.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
+  globalThis.window = {
+    SpeechSynthesisUtterance: globalThis.SpeechSynthesisUtterance,
+    speechSynthesis: { getVoices: () => [], speak: (utterance) => spoken.push(utterance), cancel() {} },
+  };
+  try {
+    const speech = new SpeechQueue();
+    speech.setEnabled(true);
+    speech.add('primera', 10_000);
+    speech.add('vieja', 10_000);
+    now = 11_000;
+    speech.add('nueva', 10_000);
+    spoken[0].onend();
+    assert.deepEqual(spoken.map(({ text }) => text), ['primera', 'nueva']);
+  } finally {
+    Date.now = previous.now;
+    globalThis.window = previous.window;
+    globalThis.SpeechSynthesisUtterance = previous.utterance;
+  }
+});
+
+test('quitar puntos retira bombas sin reiniciar la pila', async () => {
+  await Rapier.init();
+  const physics = new CubePhysics(Rapier, BOUNDS);
+  const advance = (frames) => { for (let i = 0; i < frames; i++) physics.update(1 / 60); };
+  physics.setVotes(300);
+  advance(900);
+  assert.equal(physics.remaining, 0);
+  const survivor = physics.bodies[0];
+  physics.setVotes(100);
+  assert.equal(physics.bodies.length, 100);
+  assert.equal(physics.remaining, 0);
+  assert.ok(physics.bodies.includes(survivor));
+  physics.setVotes(110);
+  advance(300);
+  assert.equal(physics.bodies.length, 110);
+});
+
+test('un escudo de regalo activa defensa y conserva el ataque del voto', async () => {
+  const server = await createServer({ configFile: false, server: { middlewareMode: true }, appType: 'custom' });
+  try {
+    const { Competition } = await server.ssrLoadModule('/src/competition/competition.ts');
+    const powerups = [];
+    const competition = Object.assign(Object.create(Competition.prototype), {
+      match: new Match({ names: ['Messi', 'CR7'], target: 100 }),
+      queue: [0, 0],
+      simulatedQueue: [0, 0],
+      frozen: false,
+      bombs: true,
+      comboStreak: { side: null, count: 0 },
+      lastStreakSender: null,
+      previousScores: [0, 0],
+      shields: [0, 0],
+      nextSurpriseAt: Number.POSITIVE_INFINITY,
+      visual: {
+        showBombSender() {},
+        activatePowerup: (...args) => powerups.push(args),
+        showCombo() {},
+      },
+    });
+
+    competition.vote('B', 30, false, '@ana', 'shield');
+    assert.deepEqual(powerups, [[1, 'shield', '@ana']]);
+    assert.deepEqual(competition.queue, [0, 36]);
+    assert.equal(competition.shields[1], 5);
+  } finally {
+    await server.close();
+  }
+});
+
+test('una megabomba añade daño sin iniciar una batalla de núcleos antes de tiempo', async () => {
+  const server = await createServer({ configFile: false, server: { middlewareMode: true }, appType: 'custom' });
+  const originalNow = Date.now;
+  try {
+    const { Competition } = await server.ssrLoadModule('/src/competition/competition.ts');
+    Date.now = () => 50_000;
+    const clock = [];
+    const powerups = [];
+    const competition = Object.assign(Object.create(Competition.prototype), {
+      match: new Match({ names: ['Messi', 'CR7'], target: 100 }),
+      queue: [0, 0],
+      simulatedQueue: [0, 0],
+      shields: [0, 0],
+      roundEndsAt: null,
+      roundSecond: null,
+      nextNuclearBattleAt: 900_000,
+      frozen: false,
+      bombs: true,
+      comboStreak: { side: null, count: 0 },
+      lastStreakSender: null,
+      previousScores: [0, 0],
+      nextSurpriseAt: Number.POSITIVE_INFINITY,
+      visual: {
+        showBombSender() {},
+        activatePowerup: (...args) => powerups.push(args),
+        setRoundClock: (seconds) => clock.push(seconds),
+      },
+      notifySurprise() {},
+      speak() {},
+    });
+
+    competition.vote('A', 1, false, '@ana', 'mega');
+    assert.deepEqual(powerups, [[0, 'mega', '@ana']]);
+    assert.deepEqual(competition.queue, [3, 0]);
+    assert.equal(competition.roundEndsAt, null);
+    assert.deepEqual(clock, []);
+  } finally {
+    Date.now = originalNow;
+    await server.close();
+  }
+});
+
+test('activa la fase crítica del núcleo cuando queda un cuarto de vida', async () => {
+  const server = await createServer({ configFile: false, server: { middlewareMode: true }, appType: 'custom' });
+  try {
+    const { Competition } = await server.ssrLoadModule('/src/competition/competition.ts');
+    const notifications = [];
+    const competition = Object.assign(Object.create(Competition.prototype), {
+      bombs: true,
+      finaleStarted: false,
+      match: { config: { target: 100 } },
+      visual: { showFinalPhase() {} },
+      notifySurprise: (message) => notifications.push(message),
+      speak() {},
+    });
+
+    competition.maybeStartFinale([75, 0], null);
+    assert.equal(competition.finaleStarted, true);
+    assert.deepEqual(notifications, ['¡NÚCLEO CRÍTICO! La base está por colapsar.']);
+  } finally {
+    await server.close();
+  }
+});
+
+test('el escudo reduce el daño real que llega a la base', async () => {
+  const server = await createServer({ configFile: false, server: { middlewareMode: true }, appType: 'custom' });
+  try {
+    const { Competition } = await server.ssrLoadModule('/src/competition/competition.ts');
+    let scores = [0, 0];
+    const blocked = [];
+    const competition = Object.assign(Object.create(Competition.prototype), {
+      match: new Match({ names: ['Messi', 'CR7'], target: 100 }),
+      queue: [10, 0],
+      simulatedQueue: [0, 0],
+      shields: [0, 5],
+      frozen: false,
+      bombs: true,
+      previousScores: [0, 0],
+      nextSurpriseAt: Number.POSITIVE_INFINITY,
+      tally: { current: () => [0, 0] },
+      visual: {
+        render(_names, current) { scores = current; },
+        renderWins() {},
+        showShieldImpact: (side, amount) => blocked.push([side, amount]),
+        playVote() {},
+        animateVote() {},
+      },
+    });
+
+    while (competition.queue.some(Boolean)) competition.drain();
+    assert.deepEqual(scores, [5, 0]);
+    assert.equal(blocked.reduce((sum, [, amount]) => sum + amount, 0), 5);
+    assert.deepEqual(competition.shields, [0, 0]);
+  } finally {
+    await server.close();
+  }
+});
+
+test('la batalla de núcleos ocurre cada 15 minutos sin interrumpir la carrera a 3000', async () => {
+  const server = await createServer({ configFile: false, server: { middlewareMode: true }, appType: 'custom' });
+  const originalNow = Date.now;
+  try {
+    const { Competition } = await server.ssrLoadModule('/src/competition/competition.ts');
+    let now = 0;
+    Date.now = () => now;
+    const clock = [];
+    const results = [];
+    const notices = [];
+    const competition = Object.assign(Object.create(Competition.prototype), {
+      bombs: true,
+      roundEndsAt: null,
+      roundSecond: null,
+      roundScores: [0, 0],
+      nextNuclearBattleAt: 900_000,
+      shields: [0, 0],
+      queue: [0, 0],
+      simulatedQueue: [0, 0],
+      frozen: false,
+      pendingWinner: null,
+      eventPollEndsAt: null,
+      eventBallots: new Map(),
+      nextSurpriseAt: Number.POSITIVE_INFINITY,
+      comboStreak: { side: null, count: 0 },
+      lastStreakSender: null,
+      finaleStarted: false,
+      match: new Match({ names: ['Messi', 'CR7'], target: 3000 }),
+      previousScores: [0, 0],
+      tally: { current: () => [0, 0] },
+      visual: {
+        renderWins() {},
+        startNuclearBattle: () => clock.push('start'),
+        setRoundClock: (second, scores) => clock.push([second, [...scores]]),
+        finishNuclearBattle: (winner) => results.push(winner),
+        render() {},
+        playVote() {},
+        animateVote() {},
+        showCombo() {},
+        showFinalPhase() {},
+        scoresSettled: () => true,
+      },
+      notifySurprise: (message) => notices.push(message),
+      speak() {},
+    });
+
+    now = 899_999;
+    competition.vote('A');
+    competition.drain();
+    assert.deepEqual(clock, []);
+    now = 900_000;
+    competition.drain();
+    assert.deepEqual(clock, ['start', [90, [0, 0]]]);
+    competition.vote('A', 2);
+    competition.vote('B', 1);
+    while (competition.queue.some(Boolean)) competition.drain();
+    assert.deepEqual(competition.match.snapshot(), [3, 1]);
+    now = 989_999;
+    competition.vote('A', 2);
+    competition.vote('B', 20, true);
+    now = 990_000;
+    competition.vote('B');
+    assert.deepEqual(results, [0]);
+    assert.match(notices.at(-1), /Messi GANA LA BATALLA/);
+    assert.equal(competition.frozen, false);
+    assert.deepEqual(competition.match.snapshot(), [3, 1]);
+    assert.deepEqual(competition.queue, [2, 1]);
+    while (competition.queue.some(Boolean)) competition.drain();
+    assert.deepEqual(competition.match.snapshot(), [5, 2]);
+    assert.equal(competition.nextNuclearBattleAt, 1_800_000);
+
+    competition.vote('A', 2995, true);
+    while (!competition.frozen) competition.drain();
+    assert.deepEqual(competition.pendingWinner.scores, [3000, 2]);
+    assert.equal(competition.pendingWinner.winner, 0);
+  } finally {
+    Date.now = originalNow;
+    await server.close();
+  }
+});
+
+test('un empate del evento no reinicia ni congela la carrera y se repite a los 15 minutos', async () => {
+  const server = await createServer({ configFile: false, server: { middlewareMode: true }, appType: 'custom' });
+  const originalNow = Date.now;
+  try {
+    const { Competition } = await server.ssrLoadModule('/src/competition/competition.ts');
+    let now = 900_000;
+    Date.now = () => now;
+    const results = [];
+    const clock = [];
+    const match = new Match({ names: ['Messi', 'CR7'], target: 3000 });
+    match.voteCounts([25, 30]);
+    const competition = Object.assign(Object.create(Competition.prototype), {
+      bombs: true,
+      frozen: false,
+      match,
+      roundEndsAt: null,
+      roundSecond: null,
+      roundScores: [0, 0],
+      nextNuclearBattleAt: now,
+      visual: {
+        startNuclearBattle: () => clock.push('start'),
+        setRoundClock() {},
+        finishNuclearBattle: (winner) => results.push(winner),
+      },
+      notifySurprise() {},
+      speak() {},
+    });
+    competition.updateRoundClock();
+    competition.roundScores = [7, 7];
+    now += 90_000;
+    competition.updateRoundClock();
+    assert.deepEqual(results, [null]);
+    assert.deepEqual(match.snapshot(), [25, 30]);
+    assert.equal(competition.frozen, false);
+    now = 1_799_999;
+    competition.updateRoundClock();
+    assert.equal(clock.length, 1);
+    now++;
+    competition.updateRoundClock();
+    assert.equal(clock.length, 2);
+    assert.deepEqual(competition.roundScores, [0, 0]);
+  } finally {
+    Date.now = originalNow;
+    await server.close();
+  }
+});
+
+test('alcanzar la meta principal no cancela una batalla de núcleos activa', async () => {
+  const server = await createServer({ configFile: false, server: { middlewareMode: true }, appType: 'custom' });
+  const originalNow = Date.now;
+  const originalWindow = globalThis.window;
+  try {
+    const { Competition } = await server.ssrLoadModule('/src/competition/competition.ts');
+    let now = 900_001;
+    Date.now = () => now;
+    globalThis.window = { setTimeout: () => 1 };
+    const match = new Match({ names: ['Messi', 'CR7'], target: 3000 });
+    match.voteCounts([2999, 0]);
+    const results = [];
+    const competition = Object.assign(Object.create(Competition.prototype), {
+      bombs: true, match, frozen: false, pendingWinner: null,
+      queue: [1, 0], simulatedQueue: [0, 0], previousScores: [2999, 0],
+      shields: [0, 0], roundScores: [4, 2], roundEndsAt: 990_000,
+      roundSecond: null, nextNuclearBattleAt: 1_800_000,
+      nextSurpriseAt: Number.POSITIVE_INFINITY, eventPollEndsAt: null,
+      eventBallots: new Map(), finaleStarted: true,
+      tally: { current: () => [0, 0], record: () => [1, 0] },
+      visual: {
+        renderWins() {}, setRoundClock() {}, render() {}, playVote() {},
+        scoresSettled: () => true, announce() {}, explodeLoser() {}, playVictory() {},
+        finishNuclearBattle: (winner) => results.push(winner),
+      },
+      notifySurprise() {}, speak() {},
+    });
+    competition.drain();
+    assert.equal(competition.pendingWinner.winner, 0);
+    competition.drain();
+    assert.equal(competition.roundEndsAt, 990_000);
+    assert.deepEqual(competition.roundScores, [4, 2]);
+    now = 990_000;
+    competition.drain();
+    assert.deepEqual(results, [0]);
+    assert.equal(competition.roundEndsAt, null);
+  } finally {
+    Date.now = originalNow;
+    globalThis.window = originalWindow;
+    await server.close();
+  }
 });
 
 test('las colas aplican las repeticiones del regalo solo al voto elegido', async () => {
@@ -626,8 +1208,8 @@ test('la plataforma acumula 30 cubos y produce un impacto por cubo', async () =>
 });
 
 test('elige retratos por defecto para Messi y CR7 y respeta fotos configuradas', () => {
-  assert.equal(portraitForCompetitor(' Messi ', ''), '/assets/images/messi-thinking-meme.jpg');
-  assert.equal(portraitForCompetitor('CR7', undefined), '/assets/images/cr7-siuuu-meme.jpg');
+  assert.equal(portraitForCompetitor(' Messi ', ''), '/assets/images/messi-hero.jpg');
+  assert.equal(portraitForCompetitor('CR7', undefined), '/assets/images/cr7-hero.jpg');
   assert.equal(portraitForCompetitor('Messi', '/assets/images/propia.png'), '/assets/images/propia.png');
   assert.equal(portraitForCompetitor('Luna', ''), '');
 });
@@ -672,10 +1254,17 @@ test('recorta las fotos para cubrir el alto o ancho completo de cada mitad', () 
 });
 
 test('enfoca el recorte de CR7 hacia su cara sin desplazar el centro del canvas', () => {
-  const crop = portraitCrop(1080, 1350, 3.708, 16, 0.64, 0.06);
+  const crop = portraitCrop(1080, 1350, 3.708, 16, 0.64, 0.24);
   assert.ok(Math.abs(crop.offsetX + crop.x / 2 - 0.64) < 1e-10);
-  assert.equal(crop.offsetY, 0.06);
-  assert.equal(portraitCrop(640, 356, 3.708, 16, 0.5, -0.05).offsetY, -0.05);
-  assert.equal(crop.y, 1);
+  assert.ok(Math.abs(crop.offsetY - 0.24) < 1e-10);
+  assert.ok(Math.abs(crop.y - 0.76) < 1e-10);
+  assert.ok(Math.abs(crop.offsetY + crop.y - 1) < 1e-10);
+  const messi = portraitCrop(394, 600, 3.708, 16, 0.5, 0.32);
+  assert.ok(Math.abs(messi.y - 0.68) < 1e-10);
+  assert.ok(Math.abs(messi.offsetY - 0.32) < 1e-10);
+  assert.ok(Math.abs(messi.offsetY + messi.y - 1) < 1e-10);
+  const upward = portraitCrop(640, 356, 3.708, 16, 0.5, -0.05);
+  assert.ok(Math.abs(upward.y - 0.95) < 1e-10);
+  assert.equal(upward.offsetY, 0);
 });
 

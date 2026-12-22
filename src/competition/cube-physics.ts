@@ -102,8 +102,10 @@ export class CubePhysics {
   }
 
   setVotes(votes: number): void {
-    if (votes < this.votes) this.clear();
-    this.pending += cubeCountForVotes(votes) - cubeCountForVotes(this.votes);
+    if (votes === 0) this.clear();
+    const delta = cubeCountForVotes(votes) - cubeCountForVotes(this.votes);
+    if (delta < 0) this.remove(-delta);
+    else this.pending += delta;
     this.votes = votes;
   }
 
@@ -143,14 +145,7 @@ export class CubePhysics {
     for (const body of this.activeBodies) {
       const position = body.translation();
       if (position.y < -4.65) {
-        const handle = body.collider(0).handle;
-        this.awaitingImpact.delete(handle);
-        this.bodiesByCollider.delete(handle);
-        this.retireAfter.delete(body);
-        this.activeBodies.delete(body);
-        this.world.removeRigidBody(body);
-        this.bodies.splice(this.bodies.indexOf(body), 1);
-        this.layoutVersion++;
+        this.discard(body);
       } else {
         const column = Math.round(position.x / CUBE_SIZE);
         const row = Math.round(position.z / CUBE_SIZE);
@@ -168,21 +163,15 @@ export class CubePhysics {
 
   private freeze(body: Rapier.RigidBody, key: number, column: number, row: number, top: number): void {
     // Keep settled cubes visible while a single collider represents each pile column.
-    const bottom = FLOOR_CENTER_Y + FLOOR_HALF_HEIGHT;
     const previous = this.frozenColumns.get(key);
-    top = Math.max(top, previous?.top ?? bottom);
-    const halfHeight = Math.max((top - bottom) / 2, CUBE_SIZE / 2);
-    const center = { x: column * CUBE_SIZE, y: bottom + halfHeight, z: row * CUBE_SIZE };
     if (previous) {
-      previous.top = top;
-      previous.collider.setHalfExtents({ x: CUBE_SIZE / 2, y: halfHeight, z: CUBE_SIZE / 2 });
-      previous.collider.setTranslation(center);
+      previous.top = Math.max(top, previous.top);
+      this.fitColumn(previous.collider, column, row, previous.top);
     } else {
       const collider = this.world.createCollider(
-        this.rapier.ColliderDesc.cuboid(CUBE_SIZE / 2, halfHeight, CUBE_SIZE / 2)
-          .setTranslation(center.x, center.y, center.z)
-          .setFriction(0.8),
+        this.rapier.ColliderDesc.cuboid(CUBE_SIZE / 2, CUBE_SIZE / 2, CUBE_SIZE / 2).setFriction(0.8),
       );
+      this.fitColumn(collider, column, row, top);
       this.frozenColumns.set(key, { top, collider });
     }
     this.bodiesByCollider.delete(body.collider(0).handle);
@@ -191,6 +180,56 @@ export class CubePhysics {
     this.retiredBodies.add(body);
     this.retiredThisFrame.add(body);
     body.setEnabled(false);
+  }
+
+  private fitColumn(collider: Rapier.Collider, column: number, row: number, top: number): void {
+    const bottom = FLOOR_CENTER_Y + FLOOR_HALF_HEIGHT;
+    const halfHeight = Math.max((top - bottom) / 2, CUBE_SIZE / 2);
+    collider.setHalfExtents({ x: CUBE_SIZE / 2, y: halfHeight, z: CUBE_SIZE / 2 });
+    collider.setTranslation({ x: column * CUBE_SIZE, y: bottom + halfHeight, z: row * CUBE_SIZE });
+  }
+
+  private discard(body: Rapier.RigidBody): void {
+    const handle = body.collider(0).handle;
+    this.awaitingImpact.delete(handle);
+    this.bodiesByCollider.delete(handle);
+    this.retireAfter.delete(body);
+    this.activeBodies.delete(body);
+    this.retiredBodies.delete(body);
+    this.retiredThisFrame.delete(body);
+    this.world.removeRigidBody(body);
+    this.bodies.splice(this.bodies.indexOf(body), 1);
+    this.layoutVersion++;
+  }
+
+  // Takes cubes away without restarting the pile: landed ones first, highest first, so the counter drops at once.
+  private remove(count: number): void {
+    const falling = (body: Rapier.RigidBody) => Number(this.awaitingImpact.has(body.collider(0).handle));
+    const doomed = [...this.bodies]
+      .sort((a, b) => falling(a) - falling(b) || b.translation().y - a.translation().y)
+      .slice(0, count);
+    this.pending = Math.max(0, this.pending - (count - doomed.length));
+    doomed.forEach((body) => this.discard(body));
+
+    const tops = new Map<number, number>();
+    for (const body of this.retiredBodies) {
+      const position = body.translation();
+      const key = columnKey(Math.round(position.x / CUBE_SIZE), Math.round(position.z / CUBE_SIZE));
+      tops.set(key, Math.max(tops.get(key) ?? -Infinity, position.y + CUBE_SIZE / 2));
+    }
+    this.frozenColumns.forEach((frozen, key) => {
+      const top = tops.get(key);
+      if (top === undefined) {
+        this.world.removeCollider(frozen.collider, true);
+        this.frozenColumns.delete(key);
+        return;
+      }
+      frozen.top = top;
+      const center = frozen.collider.translation();
+      this.fitColumn(frozen.collider, Math.round(center.x / CUBE_SIZE), Math.round(center.z / CUBE_SIZE), top);
+    });
+    this.activeBodies.forEach((body) => body.wakeUp());
+    this.scan();
   }
 
   clear(): void {

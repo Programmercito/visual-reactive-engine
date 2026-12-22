@@ -29,6 +29,7 @@ const engine = new AnimationEngine(scene, camera, renderer);
 const events = new EventManager();
 const socket = new APISocket(events);
 const speechQueue = new SpeechQueue();
+const COMPETITION_SPEECH_MAX_WAIT_MS = 10_000;
 const centerAlert = appMode === 'competition_bombs' ? new CenterAlert(document.getElementById('overlay')!) : null;
 let currentMode: AnimationMode = getMode();
 const visualQueue = new VisualQueue(scene, engine, (action) => {
@@ -45,11 +46,11 @@ const speechToggle = document.getElementById('speech-toggle') as HTMLButtonEleme
 const competitors: [string, string] = [import.meta.env.VITE_COMPETITOR_1 ?? 'Messi', import.meta.env.VITE_COMPETITOR_2 ?? 'CR7'];
 const competition = isCompetition ? new Competition({
   names: competitors,
-  target: Number(import.meta.env.VITE_COMPETITION_TARGET ?? 5000),
+  target: Number(import.meta.env.VITE_COMPETITION_TARGET ?? (appMode === 'competition_bombs' ? 3000 : 5000)),
 }, scene, engine, [
   portraitForCompetitor(competitors[0], import.meta.env.VITE_COMPETITOR_1_IMAGE),
   portraitForCompetitor(competitors[1], import.meta.env.VITE_COMPETITOR_2_IMAGE),
-], appMode === 'competition_bombs', (text) => speechQueue.add(text)) : null;
+], appMode === 'competition_bombs', (text) => speechQueue.add(text, COMPETITION_SPEECH_MAX_WAIT_MS), (text) => centerAlert?.show(text)) : null;
 
 if (competition) {
   speechToggle.hidden = true;
@@ -124,12 +125,19 @@ events.onAction((action: VisualAction) => {
     // Gifts are stored as donor credits by the Logic API and apply to that donor's next valid vote.
     return;
   }
+  if (competition && action.type === 'event-vote') {
+    competition.castEventVote(action.sender, action.choice);
+    return;
+  }
   if (competition && action.type === 'text') {
-    competition.vote(action.text, action.repetitions, action.simulated);
+    competition.vote(action.text, action.repetitions, action.simulated, action.sender, action.powerup);
     return;
   }
   if (competition && action.type !== 'set-mode' && action.type !== 'clear') return;
   switch (action.type) {
+    case 'event-vote': {
+      break;
+    }
     case 'text':
     case 'gift':
     case 'show-image':
@@ -175,7 +183,7 @@ if (params.has('demo')) {
   let i = 0;
   const run = () => {
     if (competition) {
-      events.emit({ type: 'text', text: i === 0 ? 'A' : 'B', duration: 5 });
+      events.emit({ type: 'text', text: i === 0 ? 'A' : 'B', duration: 5, simulated: true });
       i = (i + 1) % 2;
     } else {
       events.emit(demos[i]);

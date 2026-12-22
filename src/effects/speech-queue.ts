@@ -1,6 +1,6 @@
 export class SpeechQueue {
   private readonly synth = 'speechSynthesis' in window ? window.speechSynthesis : null;
-  private queue: string[] = [];
+  private queue: { text: string; expiresAt: number }[] = [];
   private enabled = false;
   private speaking = false;
   private generation = 0;
@@ -13,11 +13,12 @@ export class SpeechQueue {
     return this.enabled;
   }
 
-  add(text: string): void {
+  // `maxWaitMs` drops a phrase that would be heard after it stopped being true.
+  add(text: string, maxWaitMs = Number.POSITIVE_INFINITY): void {
     const normalized = text.trim();
     if (!this.supported || !this.enabled || !normalized) return;
 
-    this.queue.push(normalized);
+    this.queue.push({ text: normalized, expiresAt: Date.now() + maxWaitMs });
     this.pump();
   }
 
@@ -38,9 +39,11 @@ export class SpeechQueue {
   }
 
   private pump(): void {
-    if (!this.enabled || this.speaking || !this.queue.length || !this.synth) return;
+    if (!this.enabled || this.speaking || !this.synth) return;
+    while (this.queue.length && this.queue[0].expiresAt < Date.now()) this.queue.shift();
+    if (!this.queue.length) return;
 
-    const utterance = new SpeechSynthesisUtterance(this.queue.shift()!);
+    const utterance = new SpeechSynthesisUtterance(this.queue.shift()!.text);
     const generation = this.generation;
     const voices = this.synth.getVoices();
     utterance.lang = 'es-MX';
