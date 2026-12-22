@@ -438,8 +438,8 @@ test('el marcador muestra el puntaje real aunque las bombas sigan cayendo', asyn
 test('la voz descarta frases que esperaron demasiado en la cola', async () => {
   const spoken = [];
   const voices = [
-    { name: 'Microsoft Raul Online', lang: 'es-MX' },
     { name: 'Microsoft Sabina Online', lang: 'es-MX' },
+    { name: 'Microsoft Raul Online', lang: 'es-MX' },
   ];
   const previous = { window: globalThis.window, utterance: globalThis.SpeechSynthesisUtterance, now: Date.now };
   let now = 0;
@@ -459,10 +459,34 @@ test('la voz descarta frases que esperaron demasiado en la cola', async () => {
     spoken[0].onend();
     assert.deepEqual(spoken.map(({ text }) => text), ['primera', 'nueva']);
     assert.equal(spoken[0].voice, voices[1]);
-    assert.equal(spoken[0].rate, 0.92);
-    assert.equal(spoken[0].pitch, 0.92);
+    assert.equal(spoken[0].rate, 1);
+    assert.equal(spoken[0].pitch, 1);
   } finally {
     Date.now = previous.now;
+    globalThis.window = previous.window;
+    globalThis.SpeechSynthesisUtterance = previous.utterance;
+  }
+});
+
+test('la voz prefiere un hombre en español aunque no sea de México', () => {
+  const spoken = [];
+  const voices = [
+    { name: 'Microsoft Sabina Online', lang: 'es-MX' },
+    { name: 'Microsoft Alvaro Online', lang: 'es-ES' },
+    { name: 'Microsoft David', lang: 'en-US' },
+  ];
+  const previous = { window: globalThis.window, utterance: globalThis.SpeechSynthesisUtterance };
+  globalThis.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
+  globalThis.window = {
+    SpeechSynthesisUtterance: globalThis.SpeechSynthesisUtterance,
+    speechSynthesis: { getVoices: () => voices, speak: (utterance) => spoken.push(utterance), cancel() {} },
+  };
+  try {
+    const speech = new SpeechQueue();
+    speech.setEnabled(true);
+    speech.add('hola');
+    assert.equal(spoken[0].voice, voices[1]);
+  } finally {
     globalThis.window = previous.window;
     globalThis.SpeechSynthesisUtterance = previous.utterance;
   }

@@ -1,4 +1,4 @@
-const FEMININE_VOICE_NAME = /\b(?:female|feminine|femenina|woman|mujer|laura|sabina|paulina|luc[ií]a|helena|elena|m[oó]nica|monica|camila|sof[ií]a|valentina|ximena|isabella|zira)\b/i;
+const MASCULINE_VOICE_NAME = /(?:^|[^\p{L}])(?:male|masculine|masculino|man|hombre|raul|raúl|jorge|pablo|diego|carlos|alvaro|álvaro|enrique|alonso|david)(?=$|[^\p{L}])/iu;
 
 export class SpeechQueue {
   private readonly synth = 'speechSynthesis' in window ? window.speechSynthesis : null;
@@ -52,12 +52,13 @@ export class SpeechQueue {
       return language === 'es' || language.startsWith('es-');
     });
     utterance.lang = 'es-MX';
-    utterance.voice = voices.find((voice) => FEMININE_VOICE_NAME.test(voice.name))
+    utterance.voice = voices.find((voice) => voice.lang.toLowerCase() === 'es-mx' && MASCULINE_VOICE_NAME.test(voice.name))
+      ?? voices.find((voice) => MASCULINE_VOICE_NAME.test(voice.name))
       ?? voices.find((voice) => voice.lang.toLowerCase() === 'es-mx')
       ?? voices[0]
       ?? null;
-    utterance.rate = 0.92;
-    utterance.pitch = 0.92;
+    utterance.rate = 1;
+    utterance.pitch = 1;
 
     this.speaking = true;
     const finish = () => {
