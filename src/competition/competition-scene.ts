@@ -31,7 +31,7 @@ const CUBE_POP_DURATION = 0.5;
 // Bombs turn see-through at face height, so the pile never hides the players.
 const FACE_FADE_START_Y = 0.8;
 const FACE_FADE_END_Y = 2.4;
-const FACE_FADE_OPACITY = 0.16;
+const FACE_FADE_OPACITY = 0.45;
 const cubePop = gsap.parseEase('back.out(1.8)');
 
 function fadeOverFaces(material: THREE.MeshBasicMaterial): void {
